@@ -106,6 +106,9 @@ CANTONES_GALAPAGOS = ["GALAPAGOS", "ISABELA", "SANTA CRUZ", "SAN CRISTOBAL"]
 # homologan a su jurisdicción provincial y cantonal vigente (Opción A).
 PROVINCIAS_EXCLUIR_MAPA = ["GALAPAGOS"]
 
+# Nombre normalizado de la provincia insular para trazabilidad cartográfica dedicada.
+PROVINCIA_INSULAR = "GALAPAGOS"
+
 # Sistema de referencia de coordenadas objetivo (WGS84)
 # Define el sistema de referencia de coordenadas WGS84 (EPSG:4326) 
 # para representar ubicaciones geográficas mediante latitud y longitud.
@@ -340,7 +343,13 @@ SALIDA_GPKG_FINAL = PROCESSED_DIR / "homi_final.gpkg"
 # Reportes estructurados y visualizaciones diagnósticas (Pasos 5.5 y 5.6):
 #   • .json → datos estructurados clave-valor legibles por código o dashboards.
 #   • .md   → tabla ejecutiva en formato Markdown lista para copiar/anexar a la tesis.
-#   • .png  → mapa diagnóstico renderizado a 300 DPI (calidad de impresión editorial).
+#   • .png  → mapas diagnósticos renderizados a 300 DPI (calidad de impresión editorial).
 SALIDA_AUDITORIA_JSON = REPORTS_DIR / "auditoria_pipeline.json"
 SALIDA_AUDITORIA_MD = REPORTS_DIR / "auditoria_pipeline.md"
 SALIDA_MAPA_DIAGNOSTICO = FIGURAS_DIR / "mapa_diagnostico_continental.png"
+
+# Artefactos de trazabilidad insular (Galápagos — estrictamente separados de la base continental):
+#   • homi_galapagos_referencia.parquet → tabla insular validada espacialmente (NO entra en homi_final.parquet).
+#   • mapa_diagnostico_galapagos.png    → mapa diagnóstico del archipiélago a 300 DPI.
+SALIDA_PARQUET_GALAPAGOS = PROCESSED_DIR / "homi_galapagos_referencia.parquet"
+SALIDA_MAPA_GALAPAGOS = FIGURAS_DIR / "mapa_diagnostico_galapagos.png"

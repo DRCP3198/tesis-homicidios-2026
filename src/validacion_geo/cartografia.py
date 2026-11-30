@@ -11,7 +11,8 @@ Corresponde a las Fases R 5 (líneas 206-229) del código original:
         filter(DPA_DESPRO != "GALAPAGOS", DPA_DESPRO != "ZONA NO DELIMITADA")
 
 Funciones principales:
-    - cargar_mapa_cantonal(): Lectura + reproyección + validación (Pasos 4.1–4.2)
+    - cargar_mapa_cantonal(): Lectura + reproyección + validación continental (Pasos 4.1–4.2)
+    - cargar_mapa_galapagos(): Lectura + reproyección + validación exclusiva de Galápagos (región insular)
 
 En palabras simples: este módulo abre el mapa digital de los cantones del
 Ecuador, lo convierte al sistema de coordenadas GPS (latitud/longitud),
@@ -30,6 +31,7 @@ from src.ingesta.config import (
     CRS_OBJETIVO,                   # 4326 (WGS84)
     MAPEO_CARACTERES_CORRUPTOS_SHP, # {'Ð': 'N', 'ð': 'n'} (corrección de Ñ corrupta en shapefile)
     MAPEO_ZONAS_NO_DELIMITADAS_SHP, # Homologación legal de los 3 polígonos Código 90
+    PROVINCIA_INSULAR,              # 'GALAPAGOS' (región insular para trazabilidad dedicada)
     PROVINCIAS_EXCLUIR_MAPA,        # ['GALAPAGOS']
 )
 # Reutilizamos la MISMA función de limpieza de texto de la Fase 2, para que
@@ -180,21 +182,76 @@ def homologar_zonas_no_delimitadas_shp(mapa: gpd.GeoDataFrame) -> gpd.GeoDataFra
 
 
 # =========================================================================
-# PASO 4.1 — Carga del Shapefile cantonal
+# FUNCIÓN AUXILIAR INTERNA: Lectura, reproyección EPSG:4326 y make_valid()
+# =========================================================================
+def _leer_y_proyectar_shapefile(
+    ruta_shp: str | None = None,
+) -> tuple[gpd.GeoDataFrame, dict[str, object]]:
+    """
+    Lee el shapefile cantonal (`nxcantones.shp`), lo reproyecta a WGS84
+    (`EPSG:4326`) y repara cualquier geometría inválida con `make_valid()`.
+
+    Centraliza los pasos comunes de carga cartográfica reutilizados tanto por
+    `cargar_mapa_cantonal()` (Ecuador continental) como por `cargar_mapa_galapagos()`
+    (región insular).
+
+    Parameters
+    ----------
+    ruta_shp : str or None
+        Ruta al archivo `.shp`. Si es `None`, usa `ARCHIVO_SHAPEFILE_CANTONES`.
+
+    Returns
+    -------
+    tuple[gpd.GeoDataFrame, dict[str, object]]
+        - `mapa`: GeoDataFrame completo en `EPSG:4326` con geometrías válidas.
+        - `meta`: Diccionario con metadatos de diagnóstico (`ruta`, `n_cargados`,
+          `crs_original`, `columnas`, `n_invalidas_antes`, `n_invalidas_despues`).
+    """
+    ruta = str(ruta_shp) if ruta_shp is not None else str(ARCHIVO_SHAPEFILE_CANTONES)
+
+    # ── Lectura del shapefile (≡ Provincia <- read_sf("nxcantones.shp")) ──
+    mapa = gpd.read_file(ruta)
+    crs_original = mapa.crs
+    n_cargados = len(mapa)
+    columnas = list(mapa.columns)
+
+    # ── Reproyección a WGS84 (≡ st_transform(Provincia, crs = 4326)) ──
+    # El shapefile original está en EPSG:32717 (UTM zona 17S en metros).
+    # .to_crs() recalcula las coordenadas a grados decimales lat/lon (EPSG:4326).
+    if mapa.crs is None:
+        mapa = mapa.set_crs(epsg=CRS_OBJETIVO)
+    elif mapa.crs.to_epsg() != CRS_OBJETIVO:
+        mapa = mapa.to_crs(epsg=CRS_OBJETIVO)
+
+    # ── Reparación de geometrías inválidas (≡ st_make_valid(Provincia)) ──
+    n_invalidas_antes = int((~mapa.is_valid).sum())
+    mapa.geometry = mapa.make_valid()
+    n_invalidas_despues = int((~mapa.is_valid).sum())
+
+    meta: dict[str, object] = {
+        "ruta": ruta,
+        "n_cargados": n_cargados,
+        "crs_original": crs_original,
+        "columnas": columnas,
+        "n_invalidas_antes": n_invalidas_antes,
+        "n_invalidas_despues": n_invalidas_despues,
+    }
+    return mapa, meta
+
+
+# =========================================================================
+# PASO 4.1 — Carga del Shapefile cantonal (Ecuador Continental)
 # =========================================================================
 def cargar_mapa_cantonal(
     ruta_shp: str | None = None,  # Ruta opcional al .shp; si no se da, usa la de config.py.
 ) -> gpd.GeoDataFrame:            # Devuelve un GeoDataFrame (tabla con geometrías).
     """
-    Carga, reproyecta y homologa el mapa cantonal de Ecuador.
+    Carga, reproyecta y homologa el mapa cantonal de Ecuador continental.
 
-    Paso 4.1: Lee el shapefile, reproyecta a WGS84 (World Geodetic System 1984)
-    Es el modelo matemático estándar que describe la forma de la Tierra como un elipsoide tridimensional 
-    (EPSG:4326, (European Petroleum Survey Group): Fue una organización técnica petrolera europea
-    creó un registro numérico universal donde cada sistema de coordenadas, elipsoide y proyección del mundo tiene un código único.) y
-    repara geometrías inválidas.
-    Paso 4.2: Crea CANTON_MAPA normalizado y excluye Galápagos +
-    Zona No Delimitada.
+    Paso 4.1: Lee el shapefile, reproyecta a WGS84 (World Geodetic System 1984,
+    EPSG:4326) y repara geometrías inválidas.
+    Paso 4.2: Crea CANTON_MAPA normalizado, homologa las 3 antiguas Zonas No
+    Delimitadas y excluye Galápagos (región insular).
 
     Equivalencia R (líneas 214-229):
         Provincia <- read_sf("nxcantones.shp")
@@ -232,66 +289,26 @@ def cargar_mapa_cantonal(
     ValueError
         Si el GeoDataFrame resultante está vacío.
     """
-    # Si nos pasan una ruta la usamos; si no (None), usamos la de config.py.
-    # str(...) convierte el objeto Path a texto.
-    ruta = ruta_shp or str(ARCHIVO_SHAPEFILE_CANTONES)
-
     print("=" * 60)
     print("  FASE 4.1–4.2: CARGA Y HOMOLOGACIÓN CARTOGRÁFICA")
     print("=" * 60)
-    print(f"  Leyendo shapefile: {ruta}")
 
-    # ── Paso 4.1a: Lectura del shapefile ──
-    # Equivale a: Provincia <- read_sf("nxcantones.shp")
-    # gpd.read_file(ruta) → abre el mapa y lo carga como GeoDataFrame.
-    # Cada FILA es un cantón; la columna "geometry" guarda su polígono (su contorno).
-    mapa = gpd.read_file(ruta)
-    print(f"  Polígonos cargados: {len(mapa)}")    # Cuántos cantones (filas) hay.
-    print(f"  CRS original: {mapa.crs}")           # .crs → sistema de coordenadas del mapa.
-    # IMPRIME CRS original: EPSG:32717 y necesitamos el EPSG:4326
-    # no utiliza grados angulares de una esfera, sino una cuadrícula plana donde la unidad de medida oficial es el metro.`
-    # Ejemplo de EPSG 32717: (781900.45, 9979930.12) X y Y en metros, es como si pusiera una hoja de papel a una sandia 
-    print(f"  Columnas: {list(mapa.columns)}") #Vemos las columnas disponibles en el shp
-
-    # ── Paso 4.1b: Reproyección a WGS84 ──
-    # Equivale a: Provincia <- st_transform(Provincia, crs = 4326)
-    # El shapefile original está en EPSG:32717 (UTM zona 17S).
-    # Lo convertimos a EPSG:4326 (coordenadas geográficas lat/lon).
-    #
-    # ¿Por qué? EPSG:32717 mide en METROS (ej. x=500000, y=9750000), pero
-    # nuestras coordenadas de homicidios están en GRADOS (ej. -2.18, -79.88).
-    # Para poder comparar puntos con polígonos, ambos deben estar en el mismo
-    # sistema. .to_crs() recalcula todas las coordenadas del mapa a grados.
-    mapa = mapa.to_crs(epsg=CRS_OBJETIVO) #to_crs recalculamos a grados, obs aca podemos poner epsg a nuestra necesidad, pero ocupamos el 4326 por ser el mas común
-    print(f"  CRS reproyectado: {mapa.crs}") 
-    #Imprime: CRS reproyectado: EPSG:4326
-
-    # ── Paso 4.1c: Reparación de geometrías inválidas ──
-    # Equivale a: Provincia <- st_make_valid(Provincia)
-    # Corrige auto-intersecciones, vértices duplicados, etc.
-    #
-    # mapa.is_valid → columna True/False: True si el polígono está bien dibujado.
-    # ~ invierte (True↔False) → ahora True significa "inválido".
-    # .sum() → cuenta cuántos True hay → número de polígonos inválidos.
-    n_invalidas_antes = (~mapa.is_valid).sum()
-    # mapa.make_valid() → devuelve las geometrías corregidas.
-    # Las asignamos de vuelta a la columna de geometría del mapa.
-    mapa.geometry = mapa.make_valid() #agara los poligonos y corrige si hay inconsistencias
-    n_invalidas_despues = (~mapa.is_valid).sum()  # Debería ser 0 tras la reparación.
-    print(f"  Geometrías reparadas: {n_invalidas_antes} (antes) → {n_invalidas_despues} (despues)")
+    # ── Paso 4.1: Lectura, reproyección a EPSG:4326 y reparación geométrica ──
+    mapa, meta = _leer_y_proyectar_shapefile(ruta_shp)
+    print(f"  Leyendo shapefile: {meta['ruta']}")
+    print(f"  Polígonos cargados: {meta['n_cargados']}")
+    print(f"  CRS original: {meta['crs_original']}")
+    print(f"  Columnas: {meta['columnas']}")
+    print(f"  CRS reproyectado: {mapa.crs}")
+    print(
+        f"  Geometrías reparadas: {meta['n_invalidas_antes']} (antes) → "
+        f"{meta['n_invalidas_despues']} (despues)"
+    )
 
     # ── Paso 4.2a: Crear columna CANTON_MAPA normalizada ──
-    # Equivale a: mutate(CANTON_MAPA = iconv(str_to_upper(str_trim(DPA_DESCAN)),
-    #                                        to = "ASCII//TRANSLIT"))
     # Aplica reparación de bytes corruptos ('Ð' → 'N' en RUMIÐAHUI / LOGROÐO)
-    # seguida de strip() + upper() + unidecode() usando normalizar_texto()
-    # de src/utils/texto.py (ya usada en Fase 2).
-    #
-    # DPA_DESCAN = columna del shapefile con el nombre del cantón.
-    # reparar_codificacion_shapefile(mapa) → repara 'Ð', imprime la muestra
-    # en consola y devuelve la serie normalizada para CANTON_MAPA.
+    # seguida de strip() + upper() + unidecode() usando normalizar_texto().
     mapa["CANTON_MAPA"] = reparar_codificacion_shapefile(mapa)
-    # .nunique() → número de cantones distintos antes de integrar las ZND.
     print(f"  Cantones en mapa (antes de integrar ZND): {mapa['CANTON_MAPA'].nunique()}")
 
     # ── Paso 4.2b: Integrar legalmente las antiguas Zonas No Delimitadas (Código 90) ──
@@ -300,30 +317,17 @@ def cargar_mapa_cantonal(
     mapa = homologar_zonas_no_delimitadas_shp(mapa)
 
     # ── Paso 4.2c: Excluir Galápagos (región insular) ──
-    # Necesitamos normalizar DPA_DESPRO también para la comparación.
-    # (Ej: en el shapefile viene "CAÑAR" con Ñ; normalizado queda "CANAR").
-    #
-    # Creamos una columna TEMPORAL "_PROV_NORM" (Viene siendo la provincia normalizada) (el "_" inicial es una
-    # convención para indicar que es auxiliar/interna).
-    # DPA: División Político Administrativa.
-    # DES: DEScripción (indica que la columna tiene el nombre en texto)
-    # PRO: PROvincia.
+    # La cartografía insular se consulta de forma aislada mediante `cargar_mapa_galapagos()`.
     mapa["_PROV_NORM"] = mapa["DPA_DESPRO"].map(normalizar_texto)
     n_antes = len(mapa)
-    # .isin(lista) → True si la provincia está en la lista a excluir.
-    # ~ invierte → nos quedamos con las provincias que NO están en la lista.
-    # .copy() → copia independiente para evitar advertencias de pandas.
     mapa = mapa[~mapa["_PROV_NORM"].isin(PROVINCIAS_EXCLUIR_MAPA)].copy()
-    # .drop(columns=[...]) → elimina la columna temporal, ya no la necesitamos.
     mapa = mapa.drop(columns=["_PROV_NORM"])
     n_despues = len(mapa)
-    n_excluidos = n_antes - n_despues  # Cuántos polígonos se quitaron.
+    n_excluidos = n_antes - n_despues
 
     print(f"  Excluidos insulares (Galápagos): {n_excluidos}")
     print(f"  Polígonos continentales activos: {len(mapa)} ({mapa['CANTON_MAPA'].nunique()} cantones únicos)")
 
-    # Control de seguridad: si por algún error el filtro borró todo el mapa,
-    # detenemos el programa con un mensaje claro (sin mapa no se puede validar nada).
     if len(mapa) == 0:
         raise ValueError(
             "El GeoDataFrame del mapa quedó vacío después de filtrar. "
@@ -331,5 +335,68 @@ def cargar_mapa_cantonal(
         )
 
     print("=" * 60)
-    return mapa  # Devolvemos el mapa limpio, listo para la auditoría topológica. 
-    #***Aca deveriamos modificar para devolver una tupla donde devuelva el mapa de la region isular
+    return mapa
+
+
+# =========================================================================
+# FUNCIÓN AUXILIAR — Carga del Shapefile cantonal exclusivo de Galápagos
+# =========================================================================
+def cargar_mapa_galapagos(
+    ruta_shp: str | None = None,
+) -> gpd.GeoDataFrame:
+    """
+    Carga, reproyecta a WGS84 (`EPSG:4326`), repara geometrías y normaliza
+    únicamente los polígonos cantonales de la provincia insular `GALAPAGOS`
+    (San Cristóbal, Santa Cruz e Isabela).
+
+    Reutiliza la misma tubería de lectura, proyección (`EPSG:4326`), reparación
+    geométrica (`make_valid()`) y normalización toponímica (`reparar_codificacion_shapefile`
+    + `normalizar_texto`) que `cargar_mapa_cantonal()`, manteniéndose estrictamente
+    desacoplada del mapa continental para no contaminar la Fase 4 continental.
+
+    Parameters
+    ----------
+    ruta_shp : str or None, optional
+        Ruta al archivo `.shp`. Si es `None`, usa `ARCHIVO_SHAPEFILE_CANTONES`.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        GeoDataFrame con los polígonos cantonales de Galápagos (`SAN CRISTOBAL`,
+        `SANTA CRUZ`, `ISABELA`), columna `CANTON_MAPA` normalizada, CRS `EPSG:4326`
+        y geometrías válidas.
+
+    Raises
+    ------
+    FileNotFoundError
+        Si el archivo shapefile no existe.
+    ValueError
+        Si no se encuentra ningún polígono perteneciente a la provincia `GALAPAGOS`.
+    """
+    print("-" * 60)
+    print("  CARGA CARTOGRÁFICA INSULAR: GALÁPAGOS (TRAZABILIDAD)")
+    print("-" * 60)
+
+    mapa, meta = _leer_y_proyectar_shapefile(ruta_shp)
+
+    # Normalizamos DPA_DESPRO para filtrar con seguridad incluso ante tildes o minúsculas.
+    mapa["_PROV_NORM"] = mapa["DPA_DESPRO"].map(normalizar_texto)
+    mapa_galapagos = mapa[mapa["_PROV_NORM"] == PROVINCIA_INSULAR].copy()
+
+    if len(mapa_galapagos) == 0:
+        raise ValueError(
+            f"No se encontraron polígonos para la provincia '{PROVINCIA_INSULAR}' "
+            f"en '{meta['ruta']}'."
+        )
+
+    # Normalizamos los nombres de provincia y cantón con la misma regla del pipeline.
+    mapa_galapagos["DPA_DESPRO"] = mapa_galapagos["_PROV_NORM"]
+    mapa_galapagos["CANTON_MAPA"] = reparar_codificacion_shapefile(mapa_galapagos)
+    mapa_galapagos = mapa_galapagos.drop(columns=["_PROV_NORM"]).reset_index(drop=True)
+
+    cantones_str = ", ".join(sorted(mapa_galapagos["CANTON_MAPA"].unique()))
+    print(f"  Shapefile fuente: {meta['ruta']}")
+    print(f"  CRS activo:       {mapa_galapagos.crs}")
+    print(f"  Cantones insulares ({len(mapa_galapagos)}): {cantones_str}")
+    print("-" * 60)
+    return mapa_galapagos

@@ -1,5 +1,5 @@
 {
-  "fecha_generacion_utc": "2026-11-19T12:37:45Z",
+  "fecha_generacion_utc": "2026-11-30T17:35:37Z",
   "registros_brutos_iniciales": 47739,
   "registros_excluidos_temporal": 9171,
   "registros_excluidos_insular": 2,
@@ -75,5 +75,28 @@
   "fecha_min": "2010-01-01",
   "fecha_max": "2024-12-31",
   "provincias_unicas": 23,
-  "cantones_unicos": 211
+  "cantones_unicos": 211,
+  "trazabilidad_insular_galapagos": {
+    "incluido_en_base_continental": false,
+    "registros_insulares_total": 2,
+    "registros_con_coordenadas_validas": 2,
+    "registros_validados_en_poligono": 2,
+    "registros_coincide_canton_mapa": 2,
+    "registros_fuera_poligono": 0,
+    "cantones_cartografia_galapagos": [
+      "ISABELA",
+      "SAN CRISTOBAL",
+      "SANTA CRUZ"
+    ],
+    "conteo_por_canton": {
+      "SANTA CRUZ": 2
+    },
+    "conteo_por_anio": {
+      "2017": 1,
+      "2020": 1
+    },
+    "archivo_respaldo_interim": "data/interim/homi_insular_excluido.parquet",
+    "archivo_referencia_procesado": "data/processed/homi_galapagos_referencia.parquet",
+    "ruta_mapa_diagnostico": "reports/figuras/mapa_diagnostico_galapagos.png"
+  }
 }

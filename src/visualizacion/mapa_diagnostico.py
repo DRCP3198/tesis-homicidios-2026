@@ -53,18 +53,41 @@ matplotlib.use("Agg")
 #   `# noqa: E402` documenta que este orden es intencional y técnicamente obligatorio aquí.
 import geopandas as gpd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402 — primitiva gráfica para símbolos de línea/punto en la leyenda.
-from matplotlib.patches import Patch  # noqa: E402 — primitiva gráfica para polígonos de muestra en la leyenda.
+from matplotlib.patches import Patch, Rectangle  # noqa: E402 — primitivas para polígonos y barra de escala.
 import matplotlib.pyplot as plt  # noqa: E402 — interfaz de creación de figuras (`Figure`) y ejes (`Axes`).
 import numpy as np  # noqa: E402 — operaciones vectorizadas sobre arreglos numéricos contiguos (`ndarray`).
 import pandas as pd  # noqa: E402
 
 from src.ingesta.config import (
     CRS_OBJETIVO,                # Código entero `4326` (WGS84).
+    INTERIM_INSULAR_EXCLUIDO,    # Respaldo insular de Fase 3: `data/interim/homi_insular_excluido.parquet`.
     PROCESSED_GEORREFERENCIADO,  # Respaldo de entrada si se invoca antes del Paso 5.3.
-    SALIDA_MAPA_DIAGNOSTICO,     # Ruta destino: `reports/figuras/mapa_diagnostico_continental.png`.
+    SALIDA_MAPA_DIAGNOSTICO,     # Ruta destino continental: `reports/figuras/mapa_diagnostico_continental.png`.
+    SALIDA_MAPA_GALAPAGOS,       # Ruta destino insular: `reports/figuras/mapa_diagnostico_galapagos.png`.
     SALIDA_PARQUET_FINAL,        # Entrada principal: `data/processed/homi_final.parquet`.
+    SALIDA_PARQUET_GALAPAGOS,    # Referencia insular: `data/processed/homi_galapagos_referencia.parquet`.
 )
-from src.validacion_geo.cartografia import cargar_mapa_cantonal
+from src.utils.texto import normalizar_texto  # noqa: E402
+from src.validacion_geo.cartografia import (  # noqa: E402
+    cargar_mapa_cantonal,
+    cargar_mapa_galapagos,
+)
+from src.validacion_geo.insular import validar_registros_galapagos  # noqa: E402
+
+# Etiquetas cartográficas con ortografía española para los 3 cantones de Galápagos.
+_ETIQUETAS_CANTONES_GALAPAGOS: dict[str, str] = {
+    "SAN CRISTOBAL": "San Cristóbal",
+    "SANTA CRUZ": "Santa Cruz",
+    "ISABELA": "Isabela",
+}
+
+# Desplazamientos tipográficos finos `(dx_pts, dy_pts)` respecto a la isla principal
+# de cada cantón para evitar solapamientos con islas vecinas y marcadores puntuales.
+_OFFSETS_ETIQUETA_GALAPAGOS: dict[str, tuple[float, float]] = {
+    "ISABELA": (-42.0, -36.0),
+    "SANTA CRUZ": (48.0, 38.0),
+    "SAN CRISTOBAL": (14.0, 34.0),
+}
 
 
 # =========================================================================
@@ -427,16 +450,491 @@ def generar_mapa_diagnostico(
 
 
 # =========================================================================
+# FUNCIONES AUXILIARES PARA CARTOGRAFÍA DE GALÁPAGOS
+# =========================================================================
+def _obtener_ancla_isla_principal(geometria) -> tuple[float, float]:
+    """
+    Calcula un punto representativo dentro del polígono de mayor área de un cantón
+    (evita que el centroide de un MultiPolygon archipelágico caiga en medio del océano).
+    """
+    if hasattr(geometria, "geoms"):
+        poligono_principal = max(geometria.geoms, key=lambda g: g.area)
+    else:
+        poligono_principal = geometria
+    punto = poligono_principal.representative_point()
+    return float(punto.x), float(punto.y)
+
+
+def _dibujar_barra_escala_km(
+    ax: plt.Axes,
+    minx: float,
+    maxx: float,
+    miny: float,
+    maxy: float,
+) -> None:
+    """
+    Dibuja una barra de escala cartográfica en kilómetros (en la esquina inferior izquierda)
+    calibrada a la latitud media del encuadre (`1° lon ≈ 111.32 × cos(lat) km`).
+    """
+    lat_media = 0.5 * (miny + maxy)
+    km_por_grado_lon = 111.32 * max(0.1, float(np.cos(np.deg2rad(lat_media))))
+    ancho_grados = max(maxx - minx, 1e-6)
+    alto_grados = max(maxy - miny, 1e-6)
+    ancho_km = ancho_grados * km_por_grado_lon
+
+    objetivo_km = ancho_km * 0.22
+    candidatos_km = (1, 2, 5, 10, 20, 25, 50, 100, 200, 500)
+    escala_km = min(candidatos_km, key=lambda k: abs(k - objetivo_km))
+    largo_grados = escala_km / km_por_grado_lon
+
+    # Posición en la esquina inferior izquierda con margen interior limpio.
+    x0 = minx + ancho_grados * 0.045
+    y0 = miny + alto_grados * 0.055
+    alto_barra = alto_grados * 0.012
+    mitad = largo_grados / 2.0
+
+    # Fondo semitransparente con holgura suficiente para la etiqueta derecha ("100 km").
+    pad_x_izq = ancho_grados * 0.028
+    pad_x_der = ancho_grados * 0.068
+    pad_y_inf = alto_grados * 0.016
+    pad_y_sup = alto_grados * 0.036
+    ax.add_patch(
+        Rectangle(
+            (x0 - pad_x_izq, y0 - pad_y_inf),
+            largo_grados + pad_x_izq + pad_x_der,
+            alto_barra + pad_y_inf + pad_y_sup,
+            facecolor="white",
+            edgecolor="#CBD5E1",
+            linewidth=0.75,
+            alpha=0.94,
+            zorder=5,
+        )
+    )
+
+    # Dos segmentos alternados (oscuro / blanco) al estilo cartográfico clásico.
+    ax.add_patch(
+        Rectangle(
+            (x0, y0),
+            mitad,
+            alto_barra,
+            facecolor="#334155",
+            edgecolor="#334155",
+            linewidth=0.7,
+            zorder=6,
+        )
+    )
+    ax.add_patch(
+        Rectangle(
+            (x0 + mitad, y0),
+            mitad,
+            alto_barra,
+            facecolor="white",
+            edgecolor="#334155",
+            linewidth=0.7,
+            zorder=6,
+        )
+    )
+
+    y_texto = y0 + alto_barra + alto_grados * 0.010
+    mitad_label = f"{escala_km // 2}" if escala_km % 2 == 0 else f"{escala_km / 2:.1f}"
+    ax.text(x0, y_texto, "0", ha="center", va="bottom", fontsize=7.6, color="#334155", zorder=7)
+    ax.text(
+        x0 + mitad,
+        y_texto,
+        mitad_label,
+        ha="center",
+        va="bottom",
+        fontsize=7.6,
+        color="#334155",
+        zorder=7,
+    )
+    ax.text(
+        x0 + largo_grados,
+        y_texto,
+        f"{escala_km} km",
+        ha="center",
+        va="bottom",
+        fontsize=7.6,
+        fontweight="bold",
+        color="#334155",
+        zorder=7,
+    )
+
+
+def _dibujar_flecha_norte(ax: plt.Axes) -> None:
+    """Dibuja un indicador minimalista del Norte geográfico en la esquina inferior derecha."""
+    ax.annotate(
+        "N",
+        xy=(0.945, 0.145),
+        xytext=(0.945, 0.055),
+        xycoords="axes fraction",
+        textcoords="axes fraction",
+        ha="center",
+        va="center",
+        fontsize=9.0,
+        fontweight="bold",
+        color="#334155",
+        arrowprops={
+            "arrowstyle": "-|>",
+            "color": "#334155",
+            "lw": 1.3,
+            "mutation_scale": 12,
+        },
+        bbox={
+            "boxstyle": "round,pad=0.22",
+            "facecolor": "white",
+            "edgecolor": "#CBD5E1",
+            "linewidth": 0.75,
+            "alpha": 0.94,
+        },
+        zorder=7,
+    )
+
+
+# =========================================================================
+# PASO 5.6b — Mapa diagnóstico dedicado para la Región Insular (Galápagos)
+# =========================================================================
+def generar_mapa_galapagos(
+    eventos: pd.DataFrame | gpd.GeoDataFrame | None = None,
+    mapa_galapagos: gpd.GeoDataFrame | None = None,
+    ruta_salida: Path = SALIDA_MAPA_GALAPAGOS,
+    dpi: int = 300,
+    color_base: str = "#E0E0E0",
+    color_borde_canton: str = "#616161",
+    color_eventos: str = "#C62828",
+    alpha_eventos: float = 0.92,
+    markersize_eventos: float = 55.0,
+    jitter_grados: float = 0.0,
+) -> Path:
+    r"""
+    Genera y exporta el mapa diagnóstico de trazabilidad espacial para Galápagos.
+
+    Mantiene la misma línea gráfica editorial que `generar_mapa_diagnostico()`
+    (backend `Agg`, `300 DPI`, paleta gris neutro `#E0E0E0` / grafito `#616161` /
+    rojo carmesí `#C62828`), incorporando:
+      • Los 3 polígonos cantonales del archipiélago (`San Cristóbal`, `Santa Cruz`,
+        `Isabela`) etiquetados con conteo explícito por cantón.
+      • Eventos georreferenciados en coordenadas reales `EPSG:4326` (sin mutar la entrada).
+      • Grilla geográfica (`Longitud °` / `Latitud °`), barra de escala en km,
+        indicador de Norte geográfico, simbología y conteo explícito total y validado.
+
+    Parameters
+    ----------
+    eventos : pd.DataFrame, gpd.GeoDataFrame or None, optional
+        Registros insulares (con `latitud`/`longitud` o `geometry`). Si es `None`,
+        carga y valida automáticamente `data/interim/homi_insular_excluido.parquet`
+        (o `data/processed/homi_galapagos_referencia.parquet`).
+    mapa_galapagos : gpd.GeoDataFrame or None, optional
+        Polígonos cantonales de Galápagos en `EPSG:4326`. Si es `None`, los carga
+        mediante `cargar_mapa_galapagos()`.
+    ruta_salida : Path, optional
+        Ruta destino del PNG (`reports/figuras/mapa_diagnostico_galapagos.png`).
+    dpi : int, optional
+        Resolución de salida en puntos por pulgada (por defecto `300`).
+    color_base : str, optional
+        Color de relleno de los polígonos cantonales (`"#E0E0E0"`).
+    color_borde_canton : str, optional
+        Color del contorno costero/cantonal (`"#616161"`).
+    color_eventos : str, optional
+        Color de los eventos registrados (`"#C62828"`).
+    alpha_eventos : float, optional
+        Opacidad de los marcadores puntuales (`0.92`).
+    markersize_eventos : float, optional
+        Área en `pt²` de cada marcador de evento (`55.0`).
+    jitter_grados : float, optional
+        Micro-desplazamiento visual opcional en grados (`0.0` por defecto para
+        preservar la ubicación GPS exacta de los eventos insulares).
+
+    Returns
+    -------
+    Path
+        Ruta del archivo PNG exportado.
+    """
+    print(f"  [5.6b] Generando mapa diagnóstico insular — Galápagos ({dpi} DPI)")
+
+    if mapa_galapagos is None:
+        mapa_galapagos = cargar_mapa_galapagos()
+
+    if len(mapa_galapagos) == 0:
+        raise ValueError("El GeoDataFrame `mapa_galapagos` está vacío; no hay capa base insular.")
+
+    ruta_salida = Path(ruta_salida)
+    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
+
+    # Normalizamos CRS a WGS84 (`EPSG:4326`) y garantizamos columna `CANTON_MAPA`.
+    mapa_base = mapa_galapagos.copy()
+    if mapa_base.crs is None:
+        mapa_base = mapa_base.set_crs(epsg=CRS_OBJETIVO)
+    elif mapa_base.crs.to_epsg() != CRS_OBJETIVO:
+        mapa_base = mapa_base.to_crs(epsg=CRS_OBJETIVO)
+
+    if "CANTON_MAPA" not in mapa_base.columns:
+        if "DPA_DESCAN" in mapa_base.columns:
+            mapa_base["CANTON_MAPA"] = mapa_base["DPA_DESCAN"].map(normalizar_texto)
+        else:
+            mapa_base["CANTON_MAPA"] = [f"CANTON_{i + 1}" for i in range(len(mapa_base))]
+
+    # Carga perezosa de eventos insulares cuando se invoca sin argumentos.
+    if eventos is None:
+        if SALIDA_PARQUET_GALAPAGOS.exists():
+            eventos = pd.read_parquet(SALIDA_PARQUET_GALAPAGOS)
+        elif INTERIM_INSULAR_EXCLUIDO.exists():
+            eventos = validar_registros_galapagos(
+                mapa_galapagos=mapa_base,
+                ruta_salida=None,
+            )
+        else:
+            eventos = pd.DataFrame(columns=["canton", "latitud", "longitud"])
+
+    # Construcción inmutable de puntos a graficar (soporta 0 eventos sin fallar).
+    gdf_eventos = gpd.GeoDataFrame(
+        geometry=gpd.GeoSeries([], crs=f"EPSG:{CRS_OBJETIVO}"),
+        crs=f"EPSG:{CRS_OBJETIVO}",
+    )
+    if len(eventos) > 0:
+        gdf_eventos = _preparar_eventos_para_ploteo(
+            eventos,
+            jitter_grados=jitter_grados,
+            crs_epsg=CRS_OBJETIVO,
+        )
+
+    n_eventos = len(gdf_eventos)
+
+    # Cruce espacial rápido (en memoria, sin mutar `eventos`) para conteo por cantón.
+    conteo_canton: dict[str, int] = {
+        str(c): 0 for c in mapa_base["CANTON_MAPA"].dropna().unique()
+    }
+    n_validados_poligono = 0
+    if n_eventos > 0:
+        cruce_vis = gpd.sjoin(
+            gdf_eventos[["geometry"]].reset_index(names="_pt_id"),
+            mapa_base[["CANTON_MAPA", "geometry"]],
+            how="left",
+            predicate="intersects",
+        ).drop_duplicates(subset=["_pt_id"], keep="first")
+        n_validados_poligono = int(cruce_vis["CANTON_MAPA"].notna().sum())
+        for canton_hit, count in cruce_vis["CANTON_MAPA"].dropna().value_counts().items():
+            conteo_canton[str(canton_hit)] = int(count)
+
+    # ── 1. Creación de figura y ejes con la misma estética que el mapa continental ──
+    fig, ax = plt.subplots(figsize=(9.5, 10.0), dpi=dpi)
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("#F8FAFC")
+
+    # ── 2. Grilla de coordenadas geográficas (`zorder=0`) ──
+    ax.grid(
+        True,
+        linestyle="--",
+        linewidth=0.45,
+        color="#CBD5E1",
+        alpha=0.75,
+        zorder=0,
+    )
+    ax.set_axisbelow(True)
+
+    # ── 3. CAPA 1: Polígonos cantonales del archipiélago (`zorder=1`) ──
+    mapa_base.plot(
+        ax=ax,
+        color=color_base,
+        edgecolor=color_borde_canton,
+        linewidth=0.75,
+        zorder=1,
+    )
+
+    # ── 4. CAPA 2: Eventos puntuales registrados (`zorder=3`) ──
+    if n_eventos > 0:
+        gdf_eventos.plot(
+            ax=ax,
+            color=color_eventos,
+            edgecolor="white",
+            linewidth=0.9,
+            alpha=alpha_eventos,
+            markersize=markersize_eventos,
+            marker="o",
+            zorder=3,
+        )
+
+    # ── 5. Encuadre espacial con margen equilibrado alrededor del archipiélago ──
+    minx, miny, maxx, maxy = mapa_base.total_bounds
+    if n_eventos > 0:
+        ev_minx, ev_miny, ev_maxx, ev_maxy = gdf_eventos.total_bounds
+        minx = min(minx, ev_minx)
+        miny = min(miny, ev_miny)
+        maxx = max(maxx, ev_maxx)
+        maxy = max(maxy, ev_maxy)
+
+    margen_x = max((maxx - minx) * 0.08, 0.05)
+    margen_y = max((maxy - miny) * 0.08, 0.05)
+    xlim_min, xlim_max = minx - margen_x, maxx + margen_x
+    ylim_min, ylim_max = miny - margen_y, maxy + margen_y
+    ax.set_xlim(xlim_min, xlim_max)
+    ax.set_ylim(ylim_min, ylim_max)
+
+    # ── 6. Etiquetado explícito de los 3 cantones con su conteo de registros ──
+    coords_eventos = (
+        np.column_stack([gdf_eventos.geometry.x.to_numpy(), gdf_eventos.geometry.y.to_numpy()])
+        if n_eventos > 0
+        else np.empty((0, 2))
+    )
+    for _, fila in mapa_base.iterrows():
+        canton_norm = str(fila["CANTON_MAPA"])
+        nombre_bonito = _ETIQUETAS_CANTONES_GALAPAGOS.get(
+            canton_norm, canton_norm.title()
+        )
+        n_canton = conteo_canton.get(canton_norm, 0)
+        etiqueta = f"{nombre_bonito}\n(n = {n_canton:,})"
+        ancla_x, ancla_y = _obtener_ancla_isla_principal(fila.geometry)
+        # Si el ancla cae muy cerca de un evento puntual, la desplazamos hacia el borde
+        # norte de la isla principal para que la línea guía apunte a la isla y no tape el marcador.
+        if len(coords_eventos) > 0:
+            dist_min = float(
+                np.min(np.hypot(coords_eventos[:, 0] - ancla_x, coords_eventos[:, 1] - ancla_y))
+            )
+            if dist_min < 0.06:
+                poli_princ = (
+                    max(fila.geometry.geoms, key=lambda g: g.area)
+                    if hasattr(fila.geometry, "geoms")
+                    else fila.geometry
+                )
+                _, _, _, poli_maxy = poli_princ.bounds
+                ancla_y = 0.5 * (ancla_y + poli_maxy)
+
+        dx_pts, dy_pts = _OFFSETS_ETIQUETA_GALAPAGOS.get(canton_norm, (0.0, 18.0))
+
+        ax.annotate(
+            etiqueta,
+            xy=(ancla_x, ancla_y),
+            xytext=(dx_pts, dy_pts),
+            textcoords="offset points",
+            ha="center",
+            va="center",
+            fontsize=8.6,
+            fontweight="bold",
+            color="#1E293B",
+            bbox={
+                "boxstyle": "round,pad=0.30",
+                "facecolor": "white",
+                "edgecolor": "#94A3B8" if n_canton == 0 else color_eventos,
+                "linewidth": 0.85 if n_canton == 0 else 1.1,
+                "alpha": 0.94,
+            },
+            arrowprops={
+                "arrowstyle": "-",
+                "color": "#64748B",
+                "linewidth": 0.8,
+                "shrinkA": 2,
+                "shrinkB": 3,
+            },
+            zorder=4,
+        )
+
+    # ── 7. Barra de escala en km e indicador de Norte ──
+    _dibujar_barra_escala_km(ax, xlim_min, xlim_max, ylim_min, ylim_max)
+    _dibujar_flecha_norte(ax)
+
+    # ── 8. Jerarquía tipográfica: título, subtítulo técnico y ejes ──
+    ax.set_title(
+        "Distribución Geográfica de Homicidios Intencionales\n"
+        "Región Insular — Galápagos (2010–2024)",
+        fontsize=13.5,
+        fontweight="bold",
+        color="#1E293B",
+        pad=22,
+    )
+
+    ax.text(
+        0.5,
+        1.012,
+        f"Trazabilidad espacial insular (excluida de base continental) | "
+        f"n = {n_eventos:,} registros ({n_validados_poligono:,}/{n_eventos:,} en polígono cantonal) | "
+        "WGS84 / EPSG:4326",
+        transform=ax.transAxes,
+        ha="center",
+        va="bottom",
+        fontsize=8.8,
+        color="#475569",
+    )
+
+    ax.set_xlabel("Longitud (°)", fontsize=10, color="#334155", labelpad=8)
+    ax.set_ylabel("Latitud (°)", fontsize=10, color="#334155", labelpad=8)
+    ax.tick_params(axis="both", labelsize=8.5, colors="#475569")
+
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#CBD5E1")
+        spine.set_linewidth(0.8)
+
+    # ── 9. Leyenda cartográfica clara en cuadrante oceánico superior derecho ──
+    elementos_leyenda = [
+        Patch(
+            facecolor=color_base,
+            edgecolor=color_borde_canton,
+            linewidth=0.9,
+            label=f"Polígonos cantonales Galápagos ({len(mapa_base)} cantones INEC)",
+        ),
+        Line2D(
+            [0],
+            [0],
+            marker="o",
+            color="none",
+            markerfacecolor=color_eventos,
+            markeredgecolor="white",
+            markeredgewidth=0.9,
+            markersize=7.2,
+            alpha=0.95,
+            label=f"Homicidios registrados (n = {n_eventos:,}; validados = {n_validados_poligono:,})",
+        ),
+    ]
+    leyenda = ax.legend(
+        handles=elementos_leyenda,
+        loc="upper right",
+        frameon=True,
+        facecolor="white",
+        edgecolor="#CBD5E1",
+        framealpha=0.95,
+        fontsize=8.6,
+        title="Simbología",
+        title_fontsize=9.2,
+        borderpad=0.7,
+    )
+    leyenda.get_title().set_fontweight("bold")
+
+    # Nota metodológica al pie del lienzo (coherente con el mapa continental).
+    fig.text(
+        0.5,
+        0.01,
+        "Fuente: Pipeline de Preprocesamiento Espacial Migrado R → Python | "
+        "Nota: Registro insular respaldado con fines de trazabilidad; excluido de homi_final.parquet (base continental).",
+        ha="center",
+        fontsize=7.6,
+        color="#64748B",
+        style="italic",
+    )
+
+    # ── 10. Exportación rasterizada y liberación explícita de memoria ──
+    fig.savefig(
+        ruta_salida,
+        dpi=dpi,
+        bbox_inches="tight",
+        facecolor="white",
+    )
+    plt.close(fig)
+
+    tamanio_kb = ruta_salida.stat().st_size / 1024
+    print(f"         Mapa insular guardado: {ruta_salida} ({tamanio_kb:.1f} KB | {dpi} DPI)")
+    return ruta_salida
+
+
+# =========================================================================
 # EJECUCIÓN AUTÓNOMA DESDE ARTEFACTOS PROCESADOS
 # =========================================================================
-def ejecutar_visualizacion_autonoma() -> Path:
+def ejecutar_visualizacion_autonoma() -> dict[str, Path]:
     """
-    Carga el dataset procesado y el shapefile cantonal y genera el mapa diagnóstico.
+    Carga los artefactos procesados y genera los mapas diagnósticos continental e insular.
 
     Uso directo desde terminal:
         python -m src.visualizacion.mapa_diagnostico
     """
-    # Priorizamos `homi_final.parquet` (Paso 5.3); si aún no existe, usamos `homi_georreferenciado.parquet` (Fase 4).
+    # 1. Mapa continental (homi_final.parquet → respaldo homi_georreferenciado.parquet)
     ruta_datos = (
         SALIDA_PARQUET_FINAL
         if SALIDA_PARQUET_FINAL.exists()
@@ -449,8 +947,24 @@ def ejecutar_visualizacion_autonoma() -> Path:
         )
 
     df_eventos = pd.read_parquet(ruta_datos)
-    mapa = cargar_mapa_cantonal()
-    return generar_mapa_diagnostico(df_eventos, mapa)
+    mapa_continental = cargar_mapa_cantonal()
+    ruta_continental = generar_mapa_diagnostico(df_eventos, mapa_continental)
+    rutas_generadas: dict[str, Path] = {"continental": ruta_continental}
+
+    # 2. Mapa insular (Galápagos) — completamente aislado de la base continental
+    if INTERIM_INSULAR_EXCLUIDO.exists() or SALIDA_PARQUET_GALAPAGOS.exists():
+        mapa_galapagos = cargar_mapa_galapagos()
+        if INTERIM_INSULAR_EXCLUIDO.exists():
+            gdf_galapagos = validar_registros_galapagos(
+                mapa_galapagos=mapa_galapagos,
+                ruta_salida=SALIDA_PARQUET_GALAPAGOS,
+            )
+        else:
+            gdf_galapagos = pd.read_parquet(SALIDA_PARQUET_GALAPAGOS)
+        ruta_galapagos = generar_mapa_galapagos(gdf_galapagos, mapa_galapagos)
+        rutas_generadas["galapagos"] = ruta_galapagos
+
+    return rutas_generadas
 
 
 if __name__ == "__main__":

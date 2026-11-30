@@ -51,7 +51,10 @@ from src.reportes.reporte_control import imprimir_conteos
 # Importa los módulos del pipeline geoespacial completo:
 # cartografía, creación de puntos, auditoría topológica,
 # algoritmo reparador (4 escenarios) y ensamblaje final.
-from src.validacion_geo.cartografia import cargar_mapa_cantonal
+from src.validacion_geo.cartografia import (
+    cargar_mapa_cantonal,
+    cargar_mapa_galapagos,
+)
 from src.validacion_geo.ensamblaje import (
     ensamblar_base_final,
     guardar_artefactos_geo,
@@ -62,13 +65,17 @@ from src.validacion_geo.geometrias import (
     crear_geodataframe_puntos,
     separar_por_formato,
 )
+from src.validacion_geo.insular import (
+    construir_resumen_galapagos,
+    validar_registros_galapagos,
+)
 from src.validacion_geo.reparacion import reparar_coordenadas_corruptas
 
 # ── Imports Fase 5: Etiquetado Final, Exportación y Visualización ──
 # Importa las librerías de tipos (`gpd`, `pd`) y los tres submódulos finales (Pasos 5.1 a 5.6):
 #   1. exportador.py        → selección de 21 columnas, tipado estricto y escritura CSV/Parquet/GeoPackage.
 #   2. metricas_pipeline.py → auditoría estadística del ciclo de vida completo (JSON + Markdown + consola).
-#   3. mapa_diagnostico.py  → figura cartográfica desatendida (`Agg`) en alta resolución (300 DPI).
+#   3. mapa_diagnostico.py  → figuras cartográficas desatendidas (`Agg`) en alta resolución (300 DPI).
 import geopandas as gpd
 import pandas as pd
 
@@ -76,12 +83,20 @@ from src.exportacion.exportador import (
     exportar_todos_formatos,
     seleccionar_y_estandarizar_columnas,
 )
-from src.ingesta.config import PROCESSED_GEORREFERENCIADO
+from src.ingesta.config import (
+    INTERIM_INSULAR_EXCLUIDO,
+    PROCESSED_GEORREFERENCIADO,
+    SALIDA_MAPA_GALAPAGOS,
+    SALIDA_PARQUET_GALAPAGOS,
+)
 from src.reportes.metricas_pipeline import (
     ResumenAuditoriaPipeline,
     generar_auditoria_pipeline,
 )
-from src.visualizacion.mapa_diagnostico import generar_mapa_diagnostico
+from src.visualizacion.mapa_diagnostico import (
+    generar_mapa_diagnostico,
+    generar_mapa_galapagos,
+)
 
 #pipeline = proceso general que coordina las etapas de preprocesamiento.
 #ingesta = módulo encargado de cargar los datos originales.
@@ -95,6 +110,8 @@ from src.visualizacion.mapa_diagnostico import generar_mapa_diagnostico
 def ejecutar_exportacion_final(
     df_georreferenciado: pd.DataFrame | None = None,
     mapa_cantones: gpd.GeoDataFrame | None = None,
+    df_insular: pd.DataFrame | None = None,
+    mapa_galapagos: gpd.GeoDataFrame | None = None,
     n_brutos_iniciales: int | None = None,
     n_excluidos_temporal: int | None = None,
     n_excluidos_insular: int | None = None,
@@ -106,10 +123,12 @@ def ejecutar_exportacion_final(
     detalle_escenarios: dict[str, int] | None = None,
 ) -> tuple[pd.DataFrame, ResumenAuditoriaPipeline]:
     """
-    Orquesta los Pasos 5.1 a 5.6 (Etiquetado Final, Exportación, Auditoría y Mapa).
+    Orquesta los Pasos 5.1 a 5.6 (Etiquetado Final, Exportación, Auditoría y Mapas).
 
     Puede invocarse al final de `main()` pasando los objetos en memoria, o bien de
     manera independiente (`ejecutar_exportacion_final()`) leyendo `data/processed/homi_georreferenciado.parquet`.
+    La trazabilidad espacial y visual de Galápagos corre de forma estrictamente separada
+    para no alterar ni contaminar `homi_final.parquet` ni las 3 ecuaciones de balance continental.
     """
     print("=" * 60)
     print("  FASE 5: ETIQUETADO FINAL, EXPORTACIÓN Y VISUALIZACIÓN")
@@ -129,6 +148,33 @@ def ejecutar_exportacion_final(
     # Pasos 5.2, 5.3 y 5.4: Persiste simultáneamente CSV (UTF-8), Parquet (Snappy) y GeoPackage (EPSG:4326).
     exportar_todos_formatos(df_etiquetado)
 
+    # Trazabilidad espacial y visual de Galápagos (estrictamente separada de la base continental):
+    # Valida los registros de `homi_insular_excluido.parquet` contra los 3 cantones insulares,
+    # exporta `homi_galapagos_referencia.parquet` y genera `mapa_diagnostico_galapagos.png`.
+    trazabilidad_galapagos: dict | None = None
+    if df_insular is None and INTERIM_INSULAR_EXCLUIDO.exists():
+        df_insular = pd.read_parquet(INTERIM_INSULAR_EXCLUIDO)
+
+    if df_insular is not None:
+        if mapa_galapagos is None:
+            mapa_galapagos = cargar_mapa_galapagos()
+        gdf_galapagos = validar_registros_galapagos(
+            df_insular=df_insular,
+            mapa_galapagos=mapa_galapagos,
+            ruta_salida=SALIDA_PARQUET_GALAPAGOS,
+        )
+        ruta_mapa_galapagos = generar_mapa_galapagos(
+            eventos=gdf_galapagos,
+            mapa_galapagos=mapa_galapagos,
+            ruta_salida=SALIDA_MAPA_GALAPAGOS,
+        )
+        trazabilidad_galapagos = construir_resumen_galapagos(
+            datos_galapagos=gdf_galapagos,
+            mapa_galapagos=mapa_galapagos,
+            ruta_referencia=SALIDA_PARQUET_GALAPAGOS,
+            ruta_mapa=ruta_mapa_galapagos,
+        )
+
     # Paso 5.5: Calcula métricas extremo a extremo, verifica cuadre contable y escribe JSON + Markdown.
     resumen_auditoria = generar_auditoria_pipeline(
         df_final=df_etiquetado,
@@ -141,9 +187,10 @@ def ejecutar_exportacion_final(
         n_limbo_retenidos=n_limbo_retenidos,
         n_descartados_irreversibles=n_descartados_irreversibles,
         detalle_escenarios=detalle_escenarios,
+        trazabilidad_galapagos=trazabilidad_galapagos,
     )
 
-    # Paso 5.6: Renderiza el mapa diagnóstico sobre cantones y provincias disueltas a 300 DPI.
+    # Paso 5.6: Renderiza el mapa diagnóstico continental sobre cantones y provincias disueltas a 300 DPI.
     generar_mapa_diagnostico(df_etiquetado, mapa_cantones)
 
     # Devuelve una tupla `(DataFrame_final, ResumenAuditoriaPipeline)` para inspección o tests.
@@ -278,6 +325,7 @@ def main():
     ejecutar_exportacion_final(
         df_georreferenciado=df_georreferenciado,
         mapa_cantones=mapa,
+        df_insular=df_insular,
         n_brutos_iniciales=len(df_entrada_fase3),                                # Total inicial (Fase 1)
         n_excluidos_temporal=len(df_entrada_fase3) - len(df_post_filtro_anio),   # Excluidos por año > 2024 o NaN
         n_excluidos_insular=len(df_insular),                                     # Excluidos por Galápagos

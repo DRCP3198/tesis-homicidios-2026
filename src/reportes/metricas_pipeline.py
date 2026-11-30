@@ -55,8 +55,11 @@ from src.ingesta.config import (
     PROCESSED_GEORREFERENCIADO,
     SALIDA_AUDITORIA_JSON,     # Salida 5.5 JSON: `reports/auditoria_pipeline.json`.
     SALIDA_AUDITORIA_MD,       # Salida 5.5 Markdown: `reports/auditoria_pipeline.md`.
+    SALIDA_MAPA_GALAPAGOS,     # Salida 5.6b PNG insular: `reports/figuras/mapa_diagnostico_galapagos.png`.
     SALIDA_PARQUET_FINAL,      # Salida 5.3 Parquet: `data/processed/homi_final.parquet`.
+    SALIDA_PARQUET_GALAPAGOS,  # Referencia insular: `data/processed/homi_galapagos_referencia.parquet`.
 )
+from src.validacion_geo.insular import construir_resumen_galapagos
 
 
 # =========================================================================
@@ -122,6 +125,9 @@ class ResumenAuditoriaPipeline:
     fecha_max: str | None = None
     provincias_unicas: int = 0
     cantones_unicos: int = 0
+
+    # ── 6. Trazabilidad espacial y visual insular (Galápagos — fuera de base continental) ──
+    trazabilidad_insular_galapagos: dict = field(default_factory=dict)
 
     # Método de instancia (`self` referencia al propio objeto `ResumenAuditoriaPipeline` actual).
     def to_dict(self) -> dict:
@@ -196,6 +202,7 @@ def calcular_metricas_pipeline(
     n_limbo_retenidos: int | None = None,
     n_descartados_irreversibles: int | None = None,
     detalle_escenarios: dict[str, int] | None = None,
+    trazabilidad_galapagos: dict | None = None,
 ) -> ResumenAuditoriaPipeline:
     r"""
     Calcula todas las métricas de auditoría del ciclo de vida (Fases 1 a 5).
@@ -406,6 +413,21 @@ def calcular_metricas_pipeline(
     # Capturamos la hora exacta UTC en formato estándar ISO-8601 (`YYYY-MM-DDTHH:MM:SSZ`).
     marca_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    # ── 7. Resumen de trazabilidad insular (Galápagos — separado de la base continental) ──
+    # No modifica ninguna de las 3 ecuaciones de balance continental.
+    if trazabilidad_galapagos is not None:
+        resumen_galapagos = dict(trazabilidad_galapagos)
+    elif n_excluidos_insular > 0 and (
+        SALIDA_PARQUET_GALAPAGOS.exists() or INTERIM_INSULAR_EXCLUIDO.exists()
+    ):
+        resumen_galapagos = construir_resumen_galapagos(
+            ruta_referencia=SALIDA_PARQUET_GALAPAGOS,
+            ruta_mapa=SALIDA_MAPA_GALAPAGOS,
+            ruta_interim=INTERIM_INSULAR_EXCLUIDO,
+        )
+    else:
+        resumen_galapagos = {}
+
     # `detalle_escenarios or {}`: si `detalle_escenarios` es `None`, sustituye por un diccionario vacío `{}`.
     return ResumenAuditoriaPipeline(
         fecha_generacion_utc=marca_utc,
@@ -436,6 +458,7 @@ def calcular_metricas_pipeline(
         fecha_max=fecha_max,
         provincias_unicas=n_provincias,
         cantones_unicos=n_cantones,
+        trazabilidad_insular_galapagos=resumen_galapagos,
     )
 
 
@@ -543,6 +566,44 @@ def exportar_reporte_markdown(
         "",
     ]
 
+    # Sección 3 opcional: trazabilidad espacial y visual insular (Galápagos) separada de la base continental.
+    gal = resumen.trazabilidad_insular_galapagos
+    if gal:
+        cantones_carto = ", ".join(f"`{c}`" for c in gal.get("cantones_cartografia_galapagos", []))
+        conteo_canton_dict = gal.get("conteo_por_canton", {})
+        detalle_cantones = (
+            ", ".join(f"`{k}`: `{v}`" for k, v in conteo_canton_dict.items())
+            if conteo_canton_dict
+            else "(sin eventos)"
+        )
+        conteo_anio_dict = gal.get("conteo_por_anio", {})
+        detalle_anios = (
+            ", ".join(f"`{k}`: `{v}`" for k, v in conteo_anio_dict.items())
+            if conteo_anio_dict
+            else "(sin eventos)"
+        )
+        lineas_md.extend(
+            [
+                "## 3. Trazabilidad Espacial y Visual — Región Insular (Galápagos)",
+                "",
+                "> Los registros de Galápagos se mantienen **excluidos de la base continental** "
+                "(`data/processed/homi_final.parquet`) y no alteran las tres ecuaciones de balance continental.",
+                "",
+                f"- **Registros insulares auditados:** `{gal.get('registros_insulares_total', 0):,}` "
+                f"(coordenadas válidas: `{gal.get('registros_con_coordenadas_validas', 0):,}`, "
+                f"dentro de polígono: `{gal.get('registros_validados_en_poligono', 0):,}`, "
+                f"coincidencia cantonal exacta: `{gal.get('registros_coincide_canton_mapa', 0):,}`, "
+                f"fuera de polígono: `{gal.get('registros_fuera_poligono', 0):,}`)",
+                f"- **Cantones en cartografía insular (`EPSG:4326`):** {cantones_carto}",
+                f"- **Distribución por cantón:** {detalle_cantones}",
+                f"- **Distribución por año:** {detalle_anios}",
+                f"- **Respaldo intermedio (Fase 3):** `{gal.get('archivo_respaldo_interim')}`",
+                f"- **Tabla limpia de referencia insular:** `{gal.get('archivo_referencia_procesado')}`",
+                f"- **Mapa diagnóstico insular (300 DPI):** `{gal.get('ruta_mapa_diagnostico')}`",
+                "",
+            ]
+        )
+
     # `"\n".join(lineas_md)` concatena todas las cadenas de la lista separándolas con saltos de línea `\n`,
     # y `Path.write_text(..., encoding="utf-8")` abre, escribe y cierra el archivo en un solo paso.
     ruta_salida.write_text("\n".join(lineas_md), encoding="utf-8")
@@ -584,6 +645,19 @@ def imprimir_resumen_pipeline(resumen: ResumenAuditoriaPipeline) -> None:
     print(f"  • Retención global (bruto → final):                   {resumen.retencion_global_bruto_a_final_pct:.2f}%")
     estado = "[OK] CUADRE EXACTO" if resumen.integridad_contable_ok else "[ALERTA] REVISAR CONTEOS"
     print(f"  • Integridad contable del ciclo de vida:              {estado}")
+    gal = resumen.trazabilidad_insular_galapagos
+    if gal:
+        print(f"  {'-' * 63}")
+        print("  3. TRAZABILIDAD INSULAR — GALÁPAGOS (fuera de base continental)")
+        print(
+            f"  • Registros validados en polígono: "
+            f"{gal.get('registros_validados_en_poligono', 0):,}/"
+            f"{gal.get('registros_insulares_total', 0):,}"
+        )
+        if gal.get("archivo_referencia_procesado"):
+            print(f"  • Referencia Parquet:              {gal['archivo_referencia_procesado']}")
+        if gal.get("ruta_mapa_diagnostico"):
+            print(f"  • Mapa diagnóstico (300 DPI):      {gal['ruta_mapa_diagnostico']}")
     print("=" * 68)
 
 
@@ -598,6 +672,7 @@ def generar_auditoria_pipeline(
     n_limbo_retenidos: int | None = None,
     n_descartados_irreversibles: int | None = None,
     detalle_escenarios: dict[str, int] | None = None,
+    trazabilidad_galapagos: dict | None = None,
     ruta_json: Path = SALIDA_AUDITORIA_JSON,
     ruta_md: Path = SALIDA_AUDITORIA_MD,
 ) -> ResumenAuditoriaPipeline:
@@ -617,6 +692,7 @@ def generar_auditoria_pipeline(
         n_limbo_retenidos=n_limbo_retenidos,
         n_descartados_irreversibles=n_descartados_irreversibles,
         detalle_escenarios=detalle_escenarios,
+        trazabilidad_galapagos=trazabilidad_galapagos,
     )
     exportar_reporte_json(resumen, ruta_salida=ruta_json)
     exportar_reporte_markdown(resumen, ruta_salida=ruta_md)
