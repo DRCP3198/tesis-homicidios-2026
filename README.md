@@ -10,6 +10,8 @@ de series temporales.
 ## Requisitos
 
 - Python 3.13 (usar `py -3.13` en Windows)
+  para instalarlo en powerchel ingresar: 
+    winget install -e --id Python.Python.3.13 --scope user
 - Entorno virtual (`.venv`)
 - Dependencias: ver `requirements.txt`
 

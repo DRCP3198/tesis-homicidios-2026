@@ -156,15 +156,15 @@ def main():
     # ── FASE 1: Ingesta y Renombrado ──
     # Carga los datos originales de homicidios y guarda
     # una versión intermedia con las columnas renombradas.
-    df = cargar_homicidios_raw()         # Lee el CSV crudo y renombra las 21 columnas.
+    df = cargar_homicidios_raw()         # Lee el CSV crudo, renombra las 21 columnas y la devuelvo.
     guardar_intermedio_renombrado(df)    # Guarda data/interim/homi_renombrado.parquet.
 
     # ── FASE 2: Limpieza y Normalización Textual ──
     # Aplica strip() + upper() + unidecode() a las 13 columnas de texto.
     # Equivale al bloque mutate() con iconv() + str_trim() + str_to_upper() del R.
-    df = normalizar_todas_columnas(df)   # MAYÚSCULAS + sin tildes/eñes + sin espacios extra.
-    auditar_caracteres_especiales(df)    # Verifica con regex que no haya quedado ni una tilde.
-    guardar_intermedio_normalizado(df)   # Guarda data/interim/homi_normalizado.parquet.
+    df = normalizar_todas_columnas(df)   # MAYÚSCULAS + sin tildes/eñes + sin espacios extra; obtengo un df actualizado.
+    auditar_caracteres_especiales(df)    # pasa un verificador (regex) que no haya quedado ni una tilde, enie, dieresis. Devuleve un data class a manera informe
+    guardar_intermedio_normalizado(df)   # Guarda el checkpoint data/interim/homi_normalizado.parquet.
 
     # ── FASE 3: Filtrado temporal y geográfico ──
     # Aplica los filtros de año (<=2024) y excluye cantones insulares.
@@ -174,16 +174,16 @@ def main():
     print("=" * 60)
 
     # Guardamos una "foto" (.copy()) de la tabla antes de cada paso, para que
-    # al final `imprimir_conteos` pueda comparar cuántos registros había en cada etapa.
+    # al final `imprimir_conteos` pueda comparar cuántos registros había en cada tapa.
     df_entrada_fase3 = df.copy()
 
     # Paso 3.1: Conversión de anio_hecho a entero
-    df = convertir_anio_a_entero(df)
-    df_post_conversion = df.copy()
+    df = convertir_anio_a_entero(df) #convierte y elimina filas si el anio no es válido
+    df_post_conversion = df.copy() # botengo una copia
 
     # Paso 3.2: Filtro temporal (anio_hecho <= 2024)
-    df = filtrar_anio(df)
-    df_post_filtro_anio = df.copy()
+    df = filtrar_anio(df) # ANIO_MAXIMO = 2024
+    df_post_filtro_anio = df.copy() # luego vuelvo a sacar copia para auditar
 
     # Pasos 3.3 y 3.4: Exclusión de Galápagos + separación insular
     # `excluir_galapagos` devuelve 2 tablas a la vez; las recibimos separadas por coma.
@@ -210,11 +210,12 @@ def main():
     print("=" * 60)
 
     # Pasos 4.1–4.2: Carga y homologación del mapa cantonal
-    # Abre nxcantones.shp, pasa a WGS84, repara polígonos y quita Galápagos.
-    mapa = cargar_mapa_cantonal()
+    # Abre nxcantones.shp (la ruta en config.py), pasa a EPSG:4326 en base WGS84 (ve al mundo como un elipsoide) ( como maneja las coordenadas)
+    # #, repara polígonos (automaticamente a aprte de corregir errores de tipeo) y quita Galápagos.
+    mapa = cargar_mapa_cantonal() # adicionalmente especifica las 3 antiguas Zonas No Delimitadas a sus cantones
 
     # Paso 4.3: Crear GeoDataFrame de puntos desde coordenadas
-    # Convierte latitud/longitud en objetos geométricos Point y asigna ID_temp.
+    # Convierte latitud/longitud en objetos geométricos Point (en unca capa aislada) y asigna ID_temp.
     gdf_puntos = crear_geodataframe_puntos(df_continental)
     n_entrada_fase4 = len(gdf_puntos)  # Total de puntos que entraron a validarse.
 
@@ -222,7 +223,7 @@ def main():
     # Separa los que caen DENTRO de su cantón (geo_correctos) vs. FUERA (geo_corregir).
     geo_correctos, geo_corregir = auditar_punto_en_poligono(gdf_puntos, mapa)
 
-    # Paso 4.5: Separar por formato decimal
+    # Paso 4.5: Separar por formato decimal ######
     # De los que cayeron fuera: ¿tienen punto decimal (limbo) o les falta (a reparar)?
     limbo_formato_correcto, geo_corregir_decimales = separar_por_formato(
         geo_corregir
@@ -244,7 +245,7 @@ def main():
         reparados_esc2=esc2,
         reparados_esc3=esc3,
         reparados_esc4=esc4,
-        limbo_formato_correcto=limbo_formato_correcto,
+        limbo_formato_correcto=limbo_formato_correcto, #tienen la coordenada bien escrita pero caenfuera de catones
         no_reparados=no_reparados,
     )
 

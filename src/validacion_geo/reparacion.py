@@ -395,7 +395,7 @@ def reparar_coordenadas_corruptas(
     # Equivale a: gsub("\\.", "", ...) + gsub("-", "", ...)
     df = geo_corregir_decimales.copy()
     # Dejamos solo los dígitos puros en una columna auxiliar "limpia_lat".
-    df["limpia_lat"] = _limpiar_cadena_lat(df["latitud_original"])
+    df["limpia_lat"] = _limpiar_cadena_lat(df["latitud_original"]) #en pocas devuelvo un string y elimino los - y .
 
     # `pendientes` es la "bolsa" de casos aún no resueltos. A medida que cada
     # escenario rescata registros, los sacamos de `pendientes` para que el

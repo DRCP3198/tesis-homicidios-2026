@@ -83,8 +83,9 @@ def cargar_homicidios_raw(ruta_csv: str | None = None) -> pd.DataFrame:
     # df.columns → los nombres de las columnas. list(...) los convierte en lista para imprimir.
     print(f"  Columnas originales ({len(df.columns)}): {list(df.columns)}")
 
-    # ── Verificar que todas las columnas esperadas existen ──
+    # ── Verificar que todas las columnas esperadas existen con Fail Fast (Validación defensiva) ──
     columnas_faltantes = set(MAPEO_COLUMNAS.keys()) - set(df.columns) #del diccionario verifico, comparando las llaves con las del csv
+    # en palabra simples Convierte los nombres esperados y los nombres reales en conjuntos (set) comparables y los resta (Sobrecarga de operadores) "lo que está en A, pero NO está en B"
     #set me sirve para comparar colecciones de datos, en este caso los nombres de las columnas
     # en caso de no haver alguna coincidencia, lanza un error. E imprime las faltantes
     #
@@ -113,7 +114,7 @@ def cargar_homicidios_raw(ruta_csv: str | None = None) -> pd.DataFrame:
 
     # ── Seleccionar solo las columnas mapeadas (descartar extras si existen) ──
     # MAPEO_COLUMNAS.values() → los valores del diccionario ("codigo_caso", ...).
-    columnas_finales = list(MAPEO_COLUMNAS.values()) #obtengo los valores del diccionario
+    columnas_finales = list(MAPEO_COLUMNAS.values()) #obtengo los valores del diccionario (columnas) que son solo lectura, y combierto en lsita para tratarlo con pandas
     # df[lista_de_columnas] → selecciona solo esas columnas y en ese orden
     # (equivale a select() en R).
     df = df[columnas_finales] #selecciono solo las columnas mapeadas

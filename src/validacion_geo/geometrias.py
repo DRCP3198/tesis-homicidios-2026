@@ -122,7 +122,8 @@ def crear_geodataframe_puntos(df: pd.DataFrame) -> gpd.GeoDataFrame:
     #                           (En Python range(a, b) llega hasta b-1, por eso el +1).
     # Este ID_temp es la "cédula única" de cada homicidio para seguirle el rastro.
     df = df.reset_index(drop=True)
-    df["ID_temp"] = range(1, len(df) + 1)
+    # es encesario en dropna producto de eliminar filas deja indices inconsistentes (ej. 1,2,3,5..)
+    df["ID_temp"] = range(1, len(df) + 1) # otro indice extra
 
     # Crear GeoDataFrame de puntos
     # Equivale a: st_as_sf(point_analisis, coords = c("x","y"), crs = st_crs(Provincia))
@@ -135,12 +136,12 @@ def crear_geodataframe_puntos(df: pd.DataFrame) -> gpd.GeoDataFrame:
     #   en medio del océano Índico.
     # gpd.points_from_xy(x, y) → construye un objeto Point(x, y) por cada fila.
     # crs=f"EPSG:{CRS_OBJETIVO}" → indica que esos números son grados WGS84 ("EPSG:4326").
-    gdf = gpd.GeoDataFrame(
-        df,
-        geometry=gpd.points_from_xy(df["lon_num"], df["lat_num"]),
-        crs=f"EPSG:{CRS_OBJETIVO}",
+    gdf = gpd.GeoDataFrame( # Crea un GeoDataFrame nuevo a través del constructor de la clase (instancio la clase)
+        df, #mis datos base para crear el tipo de dato geografico NUEVO
+        geometry=gpd.points_from_xy(df["lon_num"], df["lat_num"]), # Crea la columna 'geometry' con puntos (X, Y) sacados de df
+        crs=f"EPSG:{CRS_OBJETIVO}", #uso el estandar que usamos (EPSG:4326)
     )
-    #En pocas palabrabras cojo la longitud y latitud y creo la nuve de puntos en formato EPSG:4326 que es un estandar creado por una petrolera
+    #En pocas palabrabras Convierte la tabla en una capa de puntos (lon, lat) -de momento aislada- etiquetada en EPSG:4326 (WGS 84)
 
     print(f"        GeoDataFrame creado: {len(gdf):,} puntos en EPSG:{CRS_OBJETIVO}")
 
@@ -342,7 +343,8 @@ def auditar_punto_en_poligono(
     print("  [4.4] Auditoría topológica: punto-en-polígono (sjoin vectorizado)")
 
     # Antes del cruce definitivo, aplicamos las 2 reglas deterministas Point-in-Polygon:
-    #   1) Casos donde `canton == provincia` y el punto cae en otro cantón de esa provincia (22 casos).
+    #   1) Casos donde `canton == provincia` y el punto cae en otro cantón de esa provincia (22 c.
+    #       es decir esta mal el canton, solo toca poner el caonton correcto
     #   2) Casos que caen dentro de los polígonos de las ex Zonas No Delimitadas Código 90 (10 casos).
     gdf_puntos = corregir_jurisdiccion_por_ubicacion(gdf_puntos, mapa)
 
@@ -369,13 +371,15 @@ def auditar_punto_en_poligono(
     #
     #   mapa[["CANTON_MAPA", "geometry"]] → del mapa solo llevamos esas 2 columnas
     #   para no llenar la tabla de columnas innecesarias.
-    resultado_sjoin = gpd.sjoin(
+    resultado_sjoin = gpd.sjoin( # Spatial join (left): cruza cada punto con el mapa para pegarle su 'CANTON'                               MAPA'.
+                                # Al ser 'left', conserva todos los puntos; los que caigan fuera quedan con NaN en 'CANTON_MAPA'.
         gdf_puntos,
-        mapa[["CANTON_MAPA", "geometry"]],
+        mapa[["CANTON_MAPA", "geometry"]], #gpd.sjoin busca automáticamente la columna "geometry" de las dos tablas
         how="left",
         predicate="intersects",
     )
-
+    # devuelve: index_right con el número de fila (índice) del polígono de mapa con el que coincidió el punto.
+            # y CANTON_MAPA: El nombre del cantón traído desde mapa donde cayó ese punto.
     #esta operación hace un cruce espacial donde la capa base son tus puntos y el mapa
     # con poligonos, "intersects" evalúa si el punto comparte al menos un vértice o área con el polígono.
 
@@ -386,8 +390,8 @@ def auditar_punto_en_poligono(
     # Crea una columna booleana (True/False) comparando ambas columnas fila a fila.
     resultado_sjoin["_coincide"] = (
         resultado_sjoin["canton"] == resultado_sjoin["CANTON_MAPA"]
-    )
-    #Si coincide TRUE, el canton por registro como canton geografico por latitud y longitud
+    ) # Crea una columna auxiliar (True/False) comparando el cantón de la tabla de puntos vs. el cantón real donde cayó en el mapa
+    
 
     # Obtener IDs de los registros correctos (coincidencia cantón-polígono)
     #   .loc[condicion, "ID_temp"] → toma el ID_temp solo de las filas con _coincide == True.
@@ -397,7 +401,16 @@ def auditar_punto_en_poligono(
     #                                es instantáneo aunque tenga decenas de miles de IDs.
     ids_correctos = set(
         resultado_sjoin.loc[resultado_sjoin["_coincide"], "ID_temp"].unique()
-    )
+    )# Guarda en un conjunto (set) los ID_temp únicos de todos los puntos que coincidieron con su cantón en el mapa
+        #predicate="intersects": Si un punto cae justo encima de la línea divisoria entre dos cantones, 
+        # toca ambos polígonos a la vez y sjoin crea dos filas con el mismo ID_temp (una para cada cantón).
+    #Explicacion IMPORTANTE de loc: tabla.loc[ QUÉ_FILAS_QUIERO , QUÉ_COLUMNA_QUIERO ]
+    #resultado_sjoin["_coincide"]: Al poner una columna de True/False ahí, .loc actúa como un colador y solo deja pasar las filas que dicen True
+    #"ID_temp": Le dice a .loc que ignore todas las demás columnas (canton, CANTON_MAPA, geometry, etc.) y te devuelva únicamente los números de "ID_temp"
+    #.unique()): Toma ese resultado y borra cualquier número repetido, dejándote solo [10, 12]. Esto puede ser redundante por el SET posterior pero puede aligerar la carga para el SET, por eso se hizo.
+
+
+
 
     # ── Separar correctos vs. a corregir ──
     # Equivale a:
@@ -420,12 +433,13 @@ def auditar_punto_en_poligono(
     # Guardamos temporalmente qué polígono del mapa tocó cada punto que no coincidió
     # (o NaN si cayó en el mar/estero) para imprimir el desglose exacto del limbo en el Paso 4.5.
     if len(geo_corregir_df) > 0 and "ID_temp" in geo_corregir_df.columns:
-        mapa_fisico_por_id = (
-            resultado_sjoin.drop_duplicates(subset=["ID_temp"])
-            .set_index("ID_temp")["CANTON_MAPA"]
+        mapa_fisico_por_id = ( # Crea una tabla de búsqueda mapa_fisico_por_id
+            resultado_sjoin.drop_duplicates(subset=["ID_temp"]) #Quita posibles duplicados del sjoin para que cada ID_temp
+            .set_index("ID_temp")["CANTON_MAPA"] #Convierte eso en una especie de diccionario rápido donde el índice es el ID_temp y el valor es el cantón real donde cayó el punto (ej. ID 45 → "CUENCA", ID 88 → NaN).
+            #es decir mantenemos el indice intrinseco ahora definido a aprtor de la ID_temp, y escojo uncamente la columna que me intereza, el canton.
         )
         geo_corregir_df["_POLIGONO_FISICO"] = geo_corregir_df["ID_temp"].map(
-            mapa_fisico_por_id
+            mapa_fisico_por_id # el map en pandas acepta dos cosas: una función o una tabla de equivalencias (un diccionario dict o una Series)
         )
 
     n_correctos = len(geo_correctos_df)
@@ -449,7 +463,7 @@ def auditar_punto_en_poligono(
 # =========================================================================
 def separar_por_formato(
     geo_corregir: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame]: #es un contenedor ordenado y es inmutable
     # La "r" antes de """ hace que este docstring sea un "raw string" (texto crudo),
     # así Python no se queja por el "\." que aparece escrito en la documentación.
     r"""
@@ -488,8 +502,9 @@ def separar_por_formato(
     # Equivale a: grepl("\\.", as.character(lat.new))
     #
     # Desglose:
-    #   geo_corregir["latitud_original"] → el texto TAL CUAL venía en el CSV
+    #   geo_corregir["latitud_original"] →  es una serie peues tengo la columna, el texto TAL CUAL venía en el CSV
     #                                      (lo guardamos en el Paso 4.3).
+    #   .str # string Pandas para aplicar la operación a todas las filas de golpe sin tener que escribir un bucle
     #   .str.contains(...) → revisa cada texto y devuelve True si contiene el patrón.
     #   r"\."              → en regex un "." solo significa "cualquier carácter".
     #                        Con la barra delante "\." significa un PUNTO literal.
@@ -497,7 +512,18 @@ def separar_por_formato(
     #   na=False           → si alguna celda fuera nula, la trata como False (sin punto).
     tiene_punto = geo_corregir["latitud_original"].str.contains(
         r"\.", regex=True, na=False
-    ) # busco si contiene el .
+    ) # Tomamos en este caso toda la columna y aplicamos str, habilita la manipulacion en strings y podemos aplicar todo de una vez sin bucles.
+    # contaions,revisa si cada selda tiene un patron indicado, devolviendo una Series de True/False. 
+    # Al poner la r(raw / crudo), Python dice: "Ok, 
+    # no toco nada, le entrego los caracteres \ y . 
+    # intactos al siguiente" asi evito errores (ejenmplo "\n" ve un salto de linea), 
+    # regex=True, activa el uso especial de las banderas (si, por eso vale el \n), en este caso \, 
+    # pero esto en el fondo es innecesario 
+    # pues tengo antes que hacer un artificio para evitar errores con ayuda raw  
+    # na=False si es NaN o None me pone false.
+    # porque no solo "."? oprque regex=true detecta que quiero todos los string, 
+    # es como una bandera especial de regex. 
+    # entonces todos los no na, salen true. Y sí era mas facil con regex=false pero nos complicamos la vida
 
     # Con punto decimal → "limbo": la coordenada está bien escrita (ej. -2.1894),
     # así que NO debemos tocarle los dígitos; se conserva tal cual.
@@ -513,8 +539,13 @@ def separar_por_formato(
     # y luego eliminamos esa columna auxiliar para mantener el esquema limpio.
     if "_POLIGONO_FISICO" in limbo_formato_correcto.columns:
         mascara_agua = limbo_formato_correcto["_POLIGONO_FISICO"].isna()
+        #¿La celda _POLIGONO_FISICO está vacía (NaN)? devuelvo una Series de True y False
+
         df_agua = limbo_formato_correcto[mascara_agua]
+        # Si es NaN (df_agua): el punto tiene formato decimal válido, pero cayó fuera de cualquier cantón (mar, río o fuera de Ecuador).
+
         df_lindero = limbo_formato_correcto[~mascara_agua]
+        # Si no es NaN sí cayó dentro de un polígono, pero en el de un cantón vecino distinto al declarado.
 
         print("        " + "-" * 86)
         print(
@@ -525,9 +556,9 @@ def separar_por_formato(
         )
         if len(df_agua) > 0 and "provincia" in df_agua.columns:
             resumen_agua = (
-                df_agua.groupby(["provincia", "canton"])
-                .size()
-                .reset_index(name="casos")
+                df_agua.groupby(["provincia", "canton"]) # Es como una tabla dinámica de Excel que agrupa por provincia/cantón 
+                .size() # y cuenta cuántas filas hay en cada grupo.
+                .reset_index(name="casos") #Convierte ese conteo de vuelta en una tabla normal con una columna llamada "casos"
             )
             for _, r in resumen_agua.iterrows():
                 print(
@@ -557,4 +588,4 @@ def separar_por_formato(
             columns=["_POLIGONO_FISICO"], errors="ignore"
         )
 
-    return limbo_formato_correcto, geo_corregir_decimales #entonces detecto em pocas palabras si contiene . o ,.
+    return limbo_formato_correcto, geo_corregir_decimales #entonces detecto em pocas palabras si contiene . y todo lo que NO tiene punto decimal (números enteros corruptos como "21894", celdas con coma o vacías).

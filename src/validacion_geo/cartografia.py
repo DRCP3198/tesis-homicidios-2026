@@ -248,9 +248,10 @@ def cargar_mapa_cantonal(
     mapa = gpd.read_file(ruta)
     print(f"  Polígonos cargados: {len(mapa)}")    # Cuántos cantones (filas) hay.
     print(f"  CRS original: {mapa.crs}")           # .crs → sistema de coordenadas del mapa.
-    # IMPRIME CRS original: EPSG:32717
-    # no utiliza grados angulares de una esfera, sino una cuadrícula plana donde la unidad de medida oficial es el metro.
-    print(f"  Columnas: {list(mapa.columns)}")
+    # IMPRIME CRS original: EPSG:32717 y necesitamos el EPSG:4326
+    # no utiliza grados angulares de una esfera, sino una cuadrícula plana donde la unidad de medida oficial es el metro.`
+    # Ejemplo de EPSG 32717: (781900.45, 9979930.12) X y Y en metros, es como si pusiera una hoja de papel a una sandia 
+    print(f"  Columnas: {list(mapa.columns)}") #Vemos las columnas disponibles en el shp
 
     # ── Paso 4.1b: Reproyección a WGS84 ──
     # Equivale a: Provincia <- st_transform(Provincia, crs = 4326)
@@ -261,8 +262,9 @@ def cargar_mapa_cantonal(
     # nuestras coordenadas de homicidios están en GRADOS (ej. -2.18, -79.88).
     # Para poder comparar puntos con polígonos, ambos deben estar en el mismo
     # sistema. .to_crs() recalcula todas las coordenadas del mapa a grados.
-    mapa = mapa.to_crs(epsg=CRS_OBJETIVO)
-    print(f"  CRS reproyectado: {mapa.crs}")
+    mapa = mapa.to_crs(epsg=CRS_OBJETIVO) #to_crs recalculamos a grados, obs aca podemos poner epsg a nuestra necesidad, pero ocupamos el 4326 por ser el mas común
+    print(f"  CRS reproyectado: {mapa.crs}") 
+    #Imprime: CRS reproyectado: EPSG:4326
 
     # ── Paso 4.1c: Reparación de geometrías inválidas ──
     # Equivale a: Provincia <- st_make_valid(Provincia)
@@ -301,8 +303,11 @@ def cargar_mapa_cantonal(
     # Necesitamos normalizar DPA_DESPRO también para la comparación.
     # (Ej: en el shapefile viene "CAÑAR" con Ñ; normalizado queda "CANAR").
     #
-    # Creamos una columna TEMPORAL "_PROV_NORM" (el "_" inicial es una
+    # Creamos una columna TEMPORAL "_PROV_NORM" (Viene siendo la provincia normalizada) (el "_" inicial es una
     # convención para indicar que es auxiliar/interna).
+    # DPA: División Político Administrativa.
+    # DES: DEScripción (indica que la columna tiene el nombre en texto)
+    # PRO: PROvincia.
     mapa["_PROV_NORM"] = mapa["DPA_DESPRO"].map(normalizar_texto)
     n_antes = len(mapa)
     # .isin(lista) → True si la provincia está en la lista a excluir.
@@ -326,4 +331,5 @@ def cargar_mapa_cantonal(
         )
 
     print("=" * 60)
-    return mapa  # Devolvemos el mapa limpio, listo para la auditoría topológica.
+    return mapa  # Devolvemos el mapa limpio, listo para la auditoría topológica. 
+    #***Aca deveriamos modificar para devolver una tupla donde devuelva el mapa de la region isular

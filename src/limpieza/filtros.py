@@ -85,9 +85,9 @@ def convertir_anio_a_entero(df: pd.DataFrame) -> pd.DataFrame:
     # .sum()  → suma los True (cada True vale 1) → total de celdas vacías.
     nulos_generados = df["anio_hecho"].isna().sum()
 
-    # dropna() equivale a drop_na(anio_hecho) en R
+    # dropna() equivale a drop_na(anio_hecho) en R elimina Si una fila tiene un valor nulo (NaN, None o NaT)
     # subset=[...] → solo mira esa columna para decidir qué filas borrar.
-    df = df.dropna(subset=["anio_hecho"])
+    df = df.dropna(subset=["anio_hecho"]) #obtengo el nuevo df completo pero con este filtro eliminando en anio lo que no quiero
 
     # Convertir a entero nullable (Int64) para mantener tipo semántico
     # Int64 (con I mayúscula) permite NaN a diferencia de int64
@@ -142,6 +142,7 @@ def filtrar_anio(
     ValueError
         Si 'anio_hecho' no es de tipo numérico.
     """
+    #esto lo nombran Fail Fast o fallo rápido, detiene en seco si detecta datos faltantes en este caso
     if "anio_hecho" not in df.columns:
         raise KeyError(
             "La columna 'anio_hecho' no existe en el DataFrame. "
@@ -159,14 +160,14 @@ def filtrar_anio(
 
     # "Operador ternario": valor_si_verdadero if condición else valor_si_falso.
     # Si nos pasaron `hasta`, usamos ese; si no, usamos ANIO_MAXIMO.
-    anio_limite = hasta if hasta is not None else ANIO_MAXIMO
+    anio_limite = hasta if hasta is not None else ANIO_MAXIMO #En pocas devuelvo hasta si no es nulo, caso contrario agaro la variable de config
     registros_antes = len(df)
 
     # df.query() es la equivalencia idiomática de dplyr::filter()
     # Usa una expresión string que es más legible para filtros simples
     # El "@" delante de anio_limite le dice a query() que es una VARIABLE de
     # Python (no el nombre de una columna). Resultado: solo filas con año <= 2024.
-    df_filtrado = df.query("anio_hecho <= @anio_limite")
+    df_filtrado = df.query("anio_hecho <= @anio_limite") #por defecto toma las columnas del DF, pero el @ puede tomar variables externas
 
     registros_despues = len(df_filtrado)
     eliminados = registros_antes - registros_despues
@@ -268,7 +269,7 @@ def excluir_galapagos(
     # Detalle de cantones insulares encontrados
     if registros_insular > 0:
         # Cuenta cuántos registros hay por cada cantón insular. Ej: {"SANTA CRUZ": 2}
-        detalle_insular = df_insular["canton"].value_counts()
+        detalle_insular = df_insular["canton"].value_counts() #tabla de conteo de frecuencias es decir "dime cada cantón distinto y cuántas veces apareció"
         detalle_str = ", ".join(
             f"{canton}: {count}" for canton, count in detalle_insular.items()
         )

@@ -44,7 +44,7 @@ class MetricasFase:
     descripcion: str = ""   # Texto opcional; si no se da, queda vacío "".
 
 
-@dataclass  # Mismo decorador: crea constructor, __repr__ y __eq__ automáticamente.
+@dataclass  # Mismo decorador: crea constructor, escribe automáticamente el constructor (__init__), la forma de imprimir el objeto (__repr__) y la comparación (__eq__).
 class ReporteControl:
     """
     Resultado completo de la auditoría de conteos de la Fase 3.
@@ -84,7 +84,7 @@ class ReporteControl:
     registros_excluidos_conversion: int = 0
     # dict = diccionario {clave: valor}. Con field(default_factory=dict) cada
     # objeto recibe su PROPIO diccionario vacío (no compartido con otros objetos).
-    anios_excluidos: dict = field(default_factory=dict)
+    anios_excluidos: dict = field(default_factory=dict) #es decir cada diccionario es nuevo e independiente
     cantones_insular: dict = field(default_factory=dict)
     integridad_ok: bool = False
 
@@ -162,7 +162,8 @@ def imprimir_conteos(
 
     # Distribución de cantones insulares
     if n_insular > 0 and "canton" in df_insular.columns:
-        cantones_dist = df_insular["canton"].value_counts().to_dict()
+        #fistribucion de cantones (cuántos casos hay en cada cantón):
+        cantones_dist = df_insular["canton"].value_counts().to_dict() #obtengo la tabla de frecuencias de la columna canton y luego lo comvierto a un diccionario de python
     else:
         cantones_dist = {}
 

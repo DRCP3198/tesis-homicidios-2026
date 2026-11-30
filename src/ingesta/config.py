@@ -1,5 +1,5 @@
 """
-config.py — Configuración centralizada del proyecto.
+config.py — Configuración centralizada (Single Source of Truth) del proyecto.
 
 Define todas las rutas, constantes y parámetros globales
 que los demás módulos importan. Usar pathlib.Path para
@@ -46,7 +46,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 # Directorios de datos
-
+# POO: sobrecarga de operadores: (operator overloading): redefinir qué hace un símbolo (+, -, *, /)
 # Directorio principal donde se almacenarán los datos del proyecto.
 # El operador "/" entre un Path y un texto UNE las rutas:
 #   D:\Tesis  /  "data"   →   D:\Tesis\data

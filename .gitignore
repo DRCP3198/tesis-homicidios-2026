@@ -9,11 +9,6 @@ __pycache__/
 dist/
 build/
 
-# Datos (no versionar archivos pesados)
-data/raw/
-data/interim/
-data/processed/
-
 # Jupyter
 .ipynb_checkpoints/
 
