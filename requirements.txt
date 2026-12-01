@@ -22,3 +22,7 @@ matplotlib>=3.9
 # ── DESARROLLO ──
 pytest>=8.0
 
+# ── AUDITORÍA EXÓGENAS (FASE 6) ──
+openpyxl>=3.1,<4.0
+
+
