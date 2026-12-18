@@ -1,7 +1,7 @@
 # 🏗️ Arquitectura Maestra del Proyecto: Series de Tiempo Multivariables para la Localización Espacio-Temporal de Homicidios en Ecuador
 
 > [!IMPORTANT]
-> Este documento es la **guía maestra viva de arquitectura de software y ciencia de datos** del Trabajo de Titulación (Modalidad Proyecto Integrador — Universidad Central del Ecuador): ***«Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador»*** (**Autores:** Daniel Bernardo Llumiquinga Molina y Dillan Renato Coloma Pozo | **Tutor:** PhD. Luis Felipe Borja Borja). Refleja fielmente el estado verificado del código tras completar y auditar las **Fases 1 a 5** (`124` tests aprobados, incluyendo trazabilidad paralela de Galápagos) y estructura la hoja de ruta integral de las **Fases 6 a 9** en alineación estricta con los **5 Objetivos Específicos** y las **5 Fases de Investigación** del Plan de Tesis aprobado.
+> Este documento es la **guía maestra viva de arquitectura de software y ciencia de datos** del Trabajo de Titulación (Modalidad Proyecto Integrador — Universidad Central del Ecuador): ***«Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador»*** (**Autores:** Daniel Bernardo Llumiquinga Molina y Dillan Renato Coloma Pozo | **Tutor:** PhD. Luis Felipe Borja Borja). Refleja fielmente el estado verificado del código tras completar y auditar las **Fases 1 a 5** (`124` tests) y la **Fase 6A** (`30` tests nuevos → **`154` tests aprobados en total**), y estructura la hoja de ruta integral de las **Fases 6B a 9** en alineación estricta con los **5 Objetivos Específicos** y las **5 Fases de Investigación** del Plan de Tesis aprobado.
 
 ---
 
@@ -16,7 +16,8 @@
 | **Fase 3** | `src/limpieza/`, `src/reportes/` | Fases R 3–4 · Plan Fase Inv. 1–2 | ✅ Completada | `38,566` continentales `2010–2024` (`9,171` >2024; `2` Galápagos aislados) |
 | **Fase 4** | `src/validacion_geo/` | Fases R 5–9 · Plan Fase Inv. 2 | ✅ Completada | `38,535` validados 1ra pasada (`99.92%`) + `30` limbo + `1` descartado `(0,0)` → `38,565` finales (`99.9974%`) + validación paralela Galápagos (`2/2`) |
 | **Fase 5** | `src/exportacion/`, `src/visualizacion/` | Fases R 10–13 · Hito `H3` | ✅ Completada | CSV UTF-8, Parquet Snappy, GeoPackage `EPSG:4326`, Referencia Insular Galápagos, Auditoría JSON/MD, Mapas Continental e Insular 300 DPI y `124` tests aprobados |
-| **Fase 6** | `src/eda_espaciotemporal/` | Plan Fase Inv. 2 · Hito `H4` | 🟣 Siguiente etapa | Unidad espacial (cantón/provincia + malla H3 ~1 km), EDA temporal/quiebres, KDE, K de Ripley, Getis-Ord $G_i^*$, I de Moran, ACF/PACF/CCF y corte `ANIO_TEST` (`2023`/`2024`) |
+| **Fase 6A** | `src/eda_espaciotemporal/` | Plan Fase Inv. 2 (Preparación Exógenas y Base Cantonal) | ✅ Completada | Auditoría solo lectura de 3 Excel exógenos (`auditar_exogenas.py`: IPC BCE, Empleo REESS/IESS, Población INEC), población `2010–2035` (`5,746` filas), tasas continentales balanceadas anual (`3,270`) y mensual (`39,240`), capa `EPSG:32717` (`218` cantones sin huecos ex-ZND, La Concordia `0808→2302`), verificación determinista y `30` tests (`154` totales) |
+| **Fase 6B** | `src/eda_espaciotemporal/` | Plan Fase Inv. 2 · Hito `H4` | 🟣 Siguiente etapa | Parsers dedicados IPC BCE y Empleo REESS, malla H3 ~1 km, EDA temporal/quiebres, KDE, K de Ripley, Getis-Ord $G_i^*$, I de Moran, ACF/PACF/CCF y corte `ANIO_TEST` (`2023`/`2024`) |
 | **Fase 7** | `src/modelado/`, `models/` | Plan Fase Inv. 3 · Hito `H5` | 🔵 Planificada | Panel espacio-temporal + exógenas sin *leakage*, diagnósticos (ADF/KPSS, Granger, Johansen, VIF), 4 familias de modelos (Baselines, Econométricos, Procesos Puntuales Hawkes/LGCP, IA LSTM/GRU/Transformer/ML) + `MLflow` |
 | **Fase 8** | `src/evaluacion/` | Plan Fase Inv. 4 · Hito `H6` | 🟠 Planificada | Validación `forward chaining` + `Spatial Block CV`, métricas continuas (`MAE/RMSE/MAPE/MASE`), probabilísticas (`CRPS/Log-score`) y de hotspots (`Precisión/Recall/F1/PAI/RRI`), Diebold-Mariano y tablas Cap. IV |
 | **Fase 9** | `app/` (`backend/` + `frontend/`) | Plan Fase Inv. 5 · Hitos `H7–H8` | 🟢 Planificada | API REST en `FastAPI` + interfaz interactiva en `Streamlit` (mapas de calor dinámicos, series con intervalos, filtros y métricas) + `Dockerfile` y despliegue en **Hugging Face Spaces** |
@@ -26,7 +27,7 @@
 | Objetivo Específico del Plan de Tesis (Sección 5.2) | Fase de Investigación del Plan (Sección 9.2) | Fases Técnicas del Repositorio | Hitos y Capítulos de Tesis | Entregables Técnicos Verificables |
 |---|---|---|---|---|
 | **Insumo Transversal de Calidad de Datos** *(Base para OE1–OE5)* | **Fase Inv. 1:** Recolección y Preparación de Datos *(4 sem)* | **Fases 1, 2, 3, 4 y 5** ✅ | **Hito H3** (Sem. 12) · Cap. III (Secc. 3.1–3.4) | `homi_final.parquet` (`38,565` filas), `homi_final.gpkg`, `homi_galapagos_referencia.parquet`, `auditoria_pipeline.json/.md`, mapas diagnósticos a 300 DPI y `124` tests `pytest`. |
-| **OE1:** *Caracterizar relaciones entre indicadores de seguridad y la ocurrencia de homicidios intencionales en el periodo 2010–2023 (extensible a 2024).* | **Fase Inv. 2:** Análisis Exploratorio Espacio-Temporal *(5 sem)* | **Fase 6** (`src/eda_espaciotemporal/`) y **Fase 7.1–7.2** (`exogenas.py`, `diagnostico_previo.py`) | **Hito H4** (Sem. 15) · Cap. III / Inicio Cap. IV | Definición de unidad espacial (`unidades_espaciales_h3.gpkg`), mapas KDE, curvas K de Ripley, mapas LISA/Getis-Ord $G_i^*$, matrices CCF/Granger/VIF entre indicadores socio-delictivos y homicidios (`reports/eda/`). |
+| **OE1:** *Caracterizar relaciones entre indicadores de seguridad y la ocurrencia de homicidios intencionales en el periodo 2010–2023 (extensible a 2024).* | **Fase Inv. 2:** Análisis Exploratorio Espacio-Temporal *(5 sem)* | **Fase 6A** ✅ + **Fase 6B** 🟣 (`src/eda_espaciotemporal/`) y **Fase 7.1–7.2** (`exogenas.py`, `diagnostico_previo.py`) | **Hito H4** (Sem. 15) · Cap. III / Inicio Cap. IV | **6A ✅:** `auditoria_exogenas_raw.md`, `verificacion_poblacion_tasas.md`, `data/processed/fase6a/` (población, tasas balanceadas, `218` cantones `EPSG:32717`). **6B 🟣:** `unidades_espaciales_h3.gpkg`, mapas KDE, curvas K de Ripley, mapas LISA/Getis-Ord $G_i^*$, matrices CCF/Granger/VIF entre indicadores socio-delictivos y homicidios (`reports/eda/`). |
 | **OE2:** *Definir un procedimiento válido y confiable de estimación espacio-temporal para los homicidios con el tratamiento de series de tiempo multivariadas.* | **Fase Inv. 3:** Desarrollo y Entrenamiento de Modelos *(8 sem)* | **Fase 7** (`src/modelado/`) | **Hito H5** (Sem. 18: 5+ modelos documentados) · Cap. III | Pipeline reproducible sin *data leakage*, entrenamiento comparativo de Baselines, `SARIMAX/VAR/VECM`, `Hawkes/LGCP` y `LSTM/GRU/Transformer/LightGBM`, bitácora `MLflow` y pesos serializados en `models/`. |
 | **OE3:** *Verificar el desempeño predictivo del método propuesto mediante técnicas y métricas adecuadas para series de tiempo multivariadas, documentando y analizando los resultados.* | **Fase Inv. 4:** Evaluación y Validación de Modelos *(4 sem)* | **Fase 8** (`src/evaluacion/`) | **Hito H6** (Sem. 21) · Cap. IV | Backtesting `forward chaining` + `Spatial Block CV`, matriz comparativa de las 3 familias de métricas (`MAE/RMSE/MAPE`, `CRPS/Log-score`, `Precisión/Recall/F1/PAI/RRI`), prueba Diebold-Mariano y análisis de residuos (`reports/evaluacion/`). |
 | **OE4:** *Producir estimaciones espacio-temporales de la ocurrencia de homicidios intencionales con base en los resultados obtenidos, presentando sus alcances y limitaciones.* | **Fase Inv. 4** (cierre) y **Cap. V** | **Fase 8** (generación de pronósticos y mapas de riesgo) + **Fase 9** (exposición) | **Hito H6 / H8** · Cap. IV y Cap. V | Superficies de intensidad/probabilidad de hotspots e intervalos de predicción (`80%`/`95%`) sobre el periodo de estudio (`2010–2023` y extensión `2024`), documentando explícitamente supuestos, sesgos y límites de validez. |
@@ -121,31 +122,40 @@ Orden exacto definido por `COLUMNAS_FINALES_21` en `src/ingesta/config.py` y ver
 
 ## 2. Arquitectura y Estructura Real del Proyecto
 
-### 2.1 Estructura de Carpetas Verificada (Fases 1 a 5) y Arquitectura Proyectada (Fases 6 a 9)
+### 2.1 Estructura de Carpetas Verificada (Fases 1 a 5 y 6A) y Arquitectura Proyectada (Fases 6B a 9)
 
 ```text
 tesis-homicidios-2026/
 ├── data/                                    # ── DATOS (Inmutables vs. Intermedios vs. Finales)
 │   ├── raw/                                 #    Insumos originales (solo lectura, inmutables)
 │   │   ├── base_homi_2010_2025.csv          #    CSV fuente original (47,739 filas, 9.33 MB)
-│   │   └── cartografia/                     #    Shapefiles DPA del INEC
-│   │       ├── nxcantones.*                 #    Polígonos cantonales (principal, 17.25 MB)
-│   │       ├── nxprovincias.*               #    Polígonos provinciales
-│   │       └── nxparroquias.*               #    Polígonos parroquiales
-│   ├── external/                            #    [Fase 6–7] Fuentes exógenas oficiales (INEC, BCE, MDG, SNAI, feriados)
+│   │   ├── cartografia/                     #    Shapefiles DPA del INEC
+│   │   │   ├── nxcantones.*                 #    Polígonos cantonales (principal, 17.25 MB)
+│   │   │   ├── nxprovincias.*               #    Polígonos provinciales
+│   │   │   └── nxparroquias.*               #    Polígonos parroquiales
+│   │   └── variables_adicionales/           #    ✅ [Fase 6A] 3 Excel oficiales (solo lectura, auditados)
+│   │       ├── BCEData-4.2.1-202611302213.xlsx          # IPC mensual nacional BCE (0.90 MB)
+│   │       ├── Indicadores Laborales_Empleo_05_2026.xlsx # Empleo registrado REESS/IESS (11.74 MB)
+│   │       └── Tabulado_cantonal_2010-2035_rev2024.xlsx  # Población cantonal INEC 2010–2035 (0.43 MB)
+│   ├── external/                            #    [Fase 6B–7] Futuras entregas externas (MDG, SNAI, feriados)
 │   ├── interim/                             #    Checkpoints intermedios por fase (Apache Parquet)
 │   │   ├── homi_renombrado.parquet          #    Salida Fase 1 (47,739 filas)
 │   │   ├── homi_normalizado.parquet         #    Salida Fase 2 (47,739 filas)
 │   │   ├── homi_filtrado_2024.parquet       #    Salida Fase 3 continental (38,566 filas)
 │   │   ├── homi_insular_excluido.parquet    #    Trazabilidad Fase 3 Galápagos (2 filas)
 │   │   └── geo_correctos.parquet            #    Salida Fase 4.4 — 1ra auditoría (38,535 filas)
-│   └── processed/                           #    Entregables consolidados (Fases 4–5 + paneles Fases 6–8)
+│   └── processed/                           #    Entregables consolidados (Fases 4–6A + paneles Fases 6B–8)
 │       ├── homi_georreferenciado.parquet    #    Salida Fase 4 ensamblada (38,565 filas × 24 cols)
 │       ├── homi_Final_Continental_Etiquetado.csv  # Salida 5.2 — CSV UTF-8 (6.46 MB)
 │       ├── homi_final.parquet               #    Salida 5.3 — Parquet Snappy tipado (1.25 MB) ← Entrada Fases 6–9
 │       ├── homi_final.gpkg                  #    Salida 5.4 — GeoPackage OGC EPSG:4326 (10.10 MB)
 │       ├── homi_galapagos_referencia.parquet #   Trazabilidad insular validada (2 filas, separada de base continental)
-│       ├── unidades_espaciales_h3.gpkg      #    [PLANIFICADO — Fase 6] Malla hexagonal H3 / cuadrícula y cantones
+│       ├── fase6a/                          #    ✅ [Fase 6A] Base cantonal unificada por dpa_canton
+│       │   ├── poblacion_cantonal_2010_2035.parquet      # 5,746 filas (221 × 26, 49.20 KB)
+│       │   ├── tasas_homicidios_cantonal_anual.parquet   # 3,270 filas (218 × 15, 60.04 KB)
+│       │   ├── tasas_homicidios_cantonal_mensual.parquet # 39,240 filas (218 × 180, 128.03 KB)
+│       │   └── unidades_cantonales_continental.gpkg      # 218 polígonos válidos EPSG:32717 (16.43 MB)
+│       ├── unidades_espaciales_h3.gpkg      #    [PLANIFICADO — Fase 6B] Malla hexagonal H3 / cuadrícula ~1 km
 │       ├── panel_espaciotemporal.parquet    #    [PLANIFICADO — Fase 7] Panel multivariante + exógenas alineadas
 │       └── predicciones_espaciotemporales.parquet # [PLANIFICADO — Fase 8] Pronósticos, intervalos y score de hotspots
 │
@@ -181,12 +191,13 @@ tesis-homicidios-2026/
 │   │   ├── __init__.py
 │   │   └── texto.py                         #    normalizar_texto(), normalizar_columna(), regex
 │   │
-│   ├── eda_espaciotemporal/                 #    🟣 [PLANIFICADO — Fase 6] EDA Espacio-Temporal Formal (OE1)
-│   │   ├── __init__.py
-│   │   ├── unidades_espaciales.py           #    Evaluación cantón/provincia + malla hexagonal H3 (~1 km) / cuadrícula
-│   │   ├── analisis_temporal.py             #    Series mensual/trimestral/anual, STL, quiebres, hora y día de semana
-│   │   ├── analisis_espacial.py             #    Mapas de calor KDE, K de Ripley, Getis-Ord Gi* e I de Moran (global/LISA)
-│   │   └── correlaciones_exogenas.py        #    ACF/PACF/CCF y relaciones entre indicadores de seguridad y homicidios
+│   ├── eda_espaciotemporal/                 #    ✅ Fase 6A completada · 🟣 Fase 6B planificada (OE1)
+│   │   ├── __init__.py                      #    ✅ Marcador del paquete
+│   │   ├── auditar_exogenas.py              #    ✅ [Fase 6A.1] Auditor CLI solo lectura de Excels exógenos (ZIP/XML + openpyxl)
+│   │   ├── unidades_espaciales.py           #    ✅ [Fase 6A.2] Población 2010–2035, capa 218 cantones EPSG:32717 y tasas balanceadas
+│   │   ├── analisis_temporal.py             #    🟣 [PLANIFICADO — Fase 6B] Series mensual/trimestral/anual, STL, quiebres, hora y día
+│   │   ├── analisis_espacial.py             #    🟣 [PLANIFICADO — Fase 6B] Malla H3, KDE, K de Ripley, Getis-Ord Gi* e I de Moran/LISA
+│   │   └── correlaciones_exogenas.py        #    🟣 [PLANIFICADO — Fase 6B] Parsers IPC/REESS, ACF/PACF/CCF y cruce con covariables
 │   │
 │   ├── modelado/                            #    🔵 [PLANIFICADO — Fase 7] Modelado Multivariante y Espacio-Temporal (OE2)
 │   │   ├── __init__.py
@@ -233,10 +244,12 @@ tesis-homicidios-2026/
 │   ├── figuras/
 │   │   ├── mapa_diagnostico_continental.png #    ✅ Mapa diagnóstico continental a 300 DPI
 │   │   └── mapa_diagnostico_galapagos.png   #    ✅ Mapa diagnóstico insular (Galápagos) a 300 DPI
-│   ├── eda/                                 #    [PLANIFICADO — Fase 6] Figuras KDE, K de Ripley, Moran, STL y CCF
+│   ├── eda/                                 #    ✅ Fase 6A + 🟣 [PLANIFICADO — Fase 6B] Reportes y figuras EDA
+│   │   ├── auditoria_exogenas_raw.md        #    ✅ [Fase 6A.1] Triaje factual de los 3 Excel oficiales (96 pestañas)
+│   │   └── verificacion_poblacion_tasas.md  #    ✅ [Fase 6A.2] Matriz 10/10 PASS de invariantes, homologación y tasas
 │   └── evaluacion/                          #    [PLANIFICADO — Fase 8] Tablas comparativas y mapas de error Cap. IV
 │
-├── tests/                                   # ── BATERÍA AUTOMATIZADA (124 pruebas actuales + expansión Fases 6–9)
+├── tests/                                   # ── BATERÍA AUTOMATIZADA (154 pruebas actuales + expansión Fases 6B–9)
 │   ├── __init__.py
 │   ├── test_ingesta.py                      #    ✅ Fase 1
 │   ├── test_normalizar_texto.py             #    ✅ Fase 2
@@ -244,7 +257,9 @@ tesis-homicidios-2026/
 │   ├── test_reparar_coordenadas.py          #    ✅ Fase 4
 │   ├── test_exportacion.py                  #    ✅ Fase 5
 │   ├── test_galapagos.py                    #    ✅ Trazabilidad insular (Galápagos)
-│   ├── test_eda_espaciotemporal.py          #    [PLANIFICADO — Fase 6]
+│   ├── test_auditar_exogenas.py             #    ✅ Fase 6A.1 (8 tests aislados en tmp_path)
+│   ├── test_unidades_espaciales.py          #    ✅ Fase 6A.2 (22 tests unitarios + integración E2E)
+│   ├── test_eda_espaciotemporal.py          #    [PLANIFICADO — Fase 6B]
 │   ├── test_modelado.py                     #    [PLANIFICADO — Fase 7]
 │   ├── test_evaluacion.py                   #    [PLANIFICADO — Fase 8]
 │   └── test_api_prototipo.py                #    [PLANIFICADO — Fase 9]
@@ -252,10 +267,12 @@ tesis-homicidios-2026/
 ├── notebooks/                               # ── Cuadernos reproducibles de experimentación y prototipado
 ├── docs/
 │   ├── diccionario_datos.md                 #    Diccionario de variables del proyecto
+│   ├── auditoria_variables_exogenas.md      #    ✅ Guía explicativa de la auditoría de exógenas (Fase 6A.1)
+│   ├── designs/                             #    ✅ Documentos de diseño técnico (auditar_exogenas.md, unidades_espaciales.md)
 │   └── manual_prototipo.md                  #    [PLANIFICADO — Fase 9] Manual técnico y de usuario del sistema web
 ├── R_legacy/                                #    Script R original de referencia metodológica
 ├── Datos/                                   #    Respaldo del paquete original de RStudio/RDS
-├── Guia estructurada/                       #    Plan de Tesis aprobado, borrador de tesis y esta guía maestra
+├── Guia estructurada/                       #    Plan de Tesis, guía maestra y resúmenes detallados por fase (Fases 3 a 6A)
 ├── main.py                                  #    Orquestador verificado del preprocesamiento (Fases 1 a 5)
 ├── requirements.txt                         #    Dependencias verificadas del entorno
 ├── .gitignore                               #    Reglas Git (incluye data/ ligero; ignora .venv/, mlruns/, __pycache__/)
@@ -276,7 +293,7 @@ flowchart LR
     A --> A1["data/raw/ solo se lee\nSalidas en interim/ y processed/"]
     B --> B1["Cada submódulo de Fase 5\npuede correr independiente\ncon python -m"]
     C --> C1["3 invariantes contables\n+ auditoria_pipeline.json/md\n+ leyes R.O.S. ex-ZND"]
-    D --> D1["Python 3.13 (.venv)\n+ 124 tests pytest\n+ semillas fijas (seed=42)"]
+    D --> D1["Python 3.13 (.venv)\n+ 154 tests pytest\n+ semillas fijas (seed=42)"]
 ```
 
 1. **Inmutabilidad de `data/raw/`**: Ningún módulo altera los insumos brutos; todas las salidas se materializan en `data/interim/`, `data/processed/` o `reports/`.
@@ -306,7 +323,7 @@ Set-ExecutionPolicy Unrestricted -Scope Process
 python -m pip install -r requirements.txt
 ```
 
-### 3.2 Dependencias Actuales (`requirements.txt` — Fases 1 a 5)
+### 3.2 Dependencias Actuales (`requirements.txt` — Fases 1 a 5 y 6A)
 
 ```txt
 # ── CORE: Manipulación de Datos ──
@@ -327,9 +344,12 @@ matplotlib>=3.9
 
 # ── DESARROLLO Y PRUEBAS ──
 pytest>=8.0
+
+# ── AUDITORÍA EXÓGENAS (FASE 6A) ──
+openpyxl>=3.1,<4.0
 ```
 
-### 3.3 Dependencias Planificadas por Etapa (Fases 6 a 9 — Alineadas a Sección 9.3 del Plan)
+### 3.3 Dependencias Planificadas por Etapa (Fases 6B a 9 — Alineadas a Sección 9.3 del Plan)
 
 Se incorporarán de forma incremental (o en archivos separados `requirements-modelado.txt` y `requirements-app.txt` para mantener liviano el contenedor de despliegue en la Fase 9):
 
@@ -511,22 +531,39 @@ flowchart TD
 
 ---
 
-### 🟣 FASE 6 — Análisis Exploratorio Espacio-Temporal Formal (`src/eda_espaciotemporal/`)
+### ✅ FASE 6A — Auditoría de Variables Exógenas, Población Cantonal, Unidades Espaciales y Tasas Base (`src/eda_espaciotemporal/`)
+**Corresponde a:** Preparación de insumos externos y base cantonal (puente entre Fase 5 y **Fase 6B** · **OE1**)  
+**Insumos base (congelados, solo lectura):** `data/raw/variables_adicionales/` (`3` libros `.xlsx`), `data/processed/homi_final.parquet` (`38,565` eventos) y `data/raw/cartografia/nxcantones.shp` (`EPSG:32717`)  
+**Módulos implementados:** `src/eda_espaciotemporal/auditar_exogenas.py`, `src/eda_espaciotemporal/unidades_espaciales.py` *(versión detallada paso a paso en `Guia estructurada/Fase 6A - Exogenas y Unidades Espaciales/`)*
+
+| Subfase | Módulo / Pruebas | Qué resuelve y artefactos verificados |
+|---|---|---|
+| **6A.1 — Auditoría de Exógenas** | `auditar_exogenas.py` + `test_auditar_exogenas.py` (`8` tests) | Radiografía en modo solo lectura (catálogo `.dbf` INEC + sonda ZIP/OOXML + streaming `openpyxl`) sobre los 3 Excel oficiales: **IPC BCE** (`F01`, `1` hoja `Cuadro`, mensual nacional `2006–2026`), **Empleo REESS/IESS** (`F02`, `70` hojas, destacando `1_1_8` mensual por `24` provincias `2009–2026`) y **Población INEC** (`F03`, `25` hojas, cantonal anual `2010–2035`). Genera `reports/eda/auditoria_exogenas_raw.md` (`3/3 OK`, `96` pestañas). |
+| **6A.2 — Unidades Espaciales, Población y Tasas** | `unidades_espaciales.py` + `test_unidades_espaciales.py` (`22` tests) | Resuelve códigos DPA y homónimos (`BOLIVAR`, `OLMEDO`), aplica puente **La Concordia** (`0808 → 2302`, `193` homicidios) y `6/6` alias nominales Excel, disuelve las **3 ex-ZND** (`9001 → 1003`, `9003 → 1304`, `9004 → 0304`) en `EPSG:32717` (`1` geometría reparada) y publica en `data/processed/fase6a/`: `poblacion_cantonal_2010_2035.parquet` (`5,746` filas, `221 × 26`), `tasas_homicidios_cantonal_anual.parquet` (`3,270` filas, `218 × 15`), `tasas_homicidios_cantonal_mensual.parquet` (`39,240` filas, `218 × 180`, tasa cruda no anualizada) y `unidades_cantonales_continental.gpkg` (`218` polígonos livianos). |
+
+**Verificación e invariantes cerrados (Fase 6A):**
+- **10/10 invariantes `PASS`** en `reports/eda/verificacion_poblacion_tasas.md` (determinista byte a byte): `0` descuadres en `624` celdas provinciales del Excel, conservación exacta de `38,565` homicidios (`0` sin emparejar), error aditivo mensual vs. anual `5.684e-14 <= 1e-9`, `218/218` códigos alineados y `5` cantones continentales con `0` homicidios explícitos (`0110 OÑA`, `0406 SAN PEDRO DE HUACA`, `0609 PENIPE`, `0708 MARCABELÍ`, `1806 QUERO`).
+- **Estado de cobertura exógena:** Población cantonal INEC ✅ lista en Parquet; IPC BCE (`Cuadro`) y Empleo REESS/IESS (`1_1_8`) ✅ auditados y pendientes únicamente de sus *parsers* dedicados al arrancar la **Fase 6B** (evitando pseudorreplicación sobre los `218` cantones).
+- **No regresión verificada:** `0` archivos modificados en Fases 1–5; suite completa **`154/154` pruebas `pytest` aprobadas** (`124` Fases 1–5 + `8` auditor + `22` unidades espaciales).
+
+---
+
+### 🟣 FASE 6B — Análisis Exploratorio Espacio-Temporal Formal (`src/eda_espaciotemporal/`)
 **Corresponde a:** Plan de Tesis — Fase de Investigación 2 (Sección 9.2) · **Cumple:** **Objetivo Específico 1 (OE1)** · **Hito:** `H4`  
-**Insumos base:** `data/processed/homi_final.parquet` (`38,565` eventos continentales), `data/processed/homi_final.gpkg`, `data/raw/cartografia/nxcantones.shp`, `data/external/` y referencia aislada `data/processed/homi_galapagos_referencia.parquet`  
-**Salidas comprometidas:** `data/processed/unidades_espaciales_h3.gpkg` y figuras/reportes estadísticos en `reports/eda/`
+**Insumos base:** `data/processed/homi_final.parquet` (`38,565` eventos continentales), `data/processed/homi_final.gpkg`, **artefactos verificados de `data/processed/fase6a/`** (`unidades_cantonales_continental.gpkg`, población y paneles de tasas), `data/raw/variables_adicionales/` (IPC BCE y Empleo REESS auditados) / `data/external/` y referencia aislada `data/processed/homi_galapagos_referencia.parquet`  
+**Salidas comprometidas:** `data/processed/unidades_espaciales_h3.gpkg`, tablas limpias de IPC/REESS y figuras/reportes estadísticos en `reports/eda/`
 
 ```mermaid
 flowchart TD
-    IN6["homi_final.parquet / .gpkg\n(38,565 eventos · EPSG:4326)"] --> U61["6.1 Definición de Unidad Espacial\nProvincias / Cantones + Malla H3 (~1 km)\nen zonas urbanas de alta densidad"]
-    IN6 --> T62["6.2 Análisis Temporal Descriptivo\nSeries MS / QS / YS · STL · Quiebres\nPatrones por hora y día de semana"]
-    U61 --> E63["6.3 Estadística Espacial Formal\nKDE (UTM 17S) · K de Ripley · Getis-Ord Gi*\nAutocorrelación I de Moran (Global y LISA)"]
-    T62 --> C64["6.4 Dependencia y Covariables (OE1)\nACF / PACF / CCF · Cruce con indicadores\nde seguridad e insumos socioeconómicos"]
+    IN6["homi_final.parquet / .gpkg\n+ data/processed/fase6a/ (Fase 6A ✅)"] --> U61["6B.1 Extensión Micro Espacial\nMalla H3 (~1 km) / Cuadrícula UTM 17S\nsobre base cantonal 218 de Fase 6A"]
+    IN6 --> T62["6B.2 Análisis Temporal Descriptivo\nSeries MS / QS / YS · STL · Quiebres\nPatrones por hora y día de semana"]
+    U61 --> E63["6B.3 Estadística Espacial Formal\nKDE (UTM 17S) · K de Ripley · Getis-Ord Gi*\nAutocorrelación I de Moran (Global y LISA)"]
+    T62 --> C64["6B.4 Dependencia y Covariables (OE1)\nParsers IPC/REESS · ACF / PACF / CCF\nCruce con indicadores de seguridad"]
     E63 --> C64
-    C64 --> P65["6.5 Parametrización de Corte Temporal\nANIO_TEST = 2023 (Plan) vs. 2024 (Ampliado)\nArtefactos listos en reports/eda/"]
+    C64 --> P65["6B.5 Parametrización de Corte Temporal\nANIO_TEST = 2023 (Plan) vs. 2024 (Ampliado)\nArtefactos listos en reports/eda/"]
 ```
 
-#### 6.1 Definición Explícita de la Unidad Espacial y Escala Territorial (`unidades_espaciales.py`)
+#### 6B.1 Definición Explícita de la Unidad Espacial y Escala Territorial (Base Cantonal ✅ en 6A + Malla H3 🟣 en 6B)
 
 Para evitar el *Problema de la Unidad Espacial Modificable (MAUP)* y los sesgos por heterogeneidad de superficie cantonal señalados en el Resumen y Sección 6 del Plan de Tesis, se adopta una **arquitectura multiescala de dos niveles**:
 
@@ -535,14 +572,14 @@ Para evitar el *Problema de la Unidad Espacial Modificable (MAUP)* y los sesgos 
 | **Nivel Macro / Meso Administrativo** | `23` provincias continentales y `211` cantones homologados INEC (con agrupación de cantones de muy baja incidencia o regiones densas tipo Catlett et al., 2019). | Series de tiempo multivariadas (`SARIMAX`, `VAR`/`VARX`, `VECM`, `LSTM`/`GRU`/`TFT`, `LightGBM`) e integración directa con indicadores socioeconómicos oficiales (INEC/BCE). | Garantiza alineación exacta con proyecciones poblacionales (tasas por `100,000` hab.) y políticas jurisdiccionales de seguridad pública. |
 | **Nivel Micro Operativo (Hotspots)** | **Malla hexagonal jerárquica Uber H3** (resolución `8`: área media $\approx 0.74\text{ km}^2$, arista $\approx 460\text{ m}$; o resolución `7`: $\approx 5.16\text{ km}^2$) y contraste con **cuadrícula regular métrica** ($1\text{ km} \times 1\text{ km}$ en `EPSG:32717` UTM 17S) sobre distritos/cantones críticos (ej. Guayaquil, Durán, Quito, Esmeraldas, Machala, Manta, Quevedo). | Estimación de intensidad puntual (`KDE`, `Hawkes`, `LGCP`) y evaluación operativa de predicción de zonas calientes mediante `PAI` y `RRI`. | Los hexágonos H3 poseen área uniforme e isometría de vecindad (6 vecinos equidistantes), eliminando distorsiones geométricas en el cálculo de cobertura territorial (`área cubierta / área total`). |
 
-#### 6.2 Análisis Temporal Descriptivo y Cambios de Régimen (`analisis_temporal.py`)
+#### 6B.2 Análisis Temporal Descriptivo y Cambios de Régimen (`analisis_temporal.py`)
 
 1. **Agregación multirresolución:** construcción de series regulares **mensuales (`MS`)**, **trimestrales (`QS`)** y **anuales (`YS`)** asegurando completitud cronológica (`0` explícito en periodos sin eventos).
 2. **Descomposición y estacionalidad:** descomposición `STL` (*Seasonal-Trend decomposition using Loess*) para aislar tendencia secular, ciclo estacional mensual y componente irregular.
 3. **Detección formal de quiebres estructurales:** aplicación de algoritmos de cambio de régimen (`PELT` / `Binseg` en `ruptures` y pruebas tipo Chow/Bai-Perron) para documentar objetivamente las cuatro etapas del fenómeno en Ecuador: estabilidad/descenso (`2010–2019`), choque pandémico COVID-19 (`2020`), escalada exponencial vinculada al crimen transnacional y crisis carcelaria (`2021–2023`) e inflexión bajo declaratoria de Conflicto Armado Interno (`2024`).
 4. **Ritmos circadianos y semanales:** matrices de calor cruzadas `dia_semana × hora_aproximada`, desagregadas por `tipo_arma`, `zona_tipo` y `lugar_especifico`, más secuencias cartográficas temporales (evolución interanual de focos delictivos).
 
-#### 6.3 Análisis Espacial Formal y Autocorrelación Espacio-Temporal (`analisis_espacial.py`)
+#### 6B.3 Análisis Espacial Formal y Autocorrelación Espacio-Temporal (`analisis_espacial.py`)
 
 > [!TIP]
 > **Reproyección métrica obligatoria para cálculos de distancia y densidad:** Aunque el almacenamiento estándar es `EPSG:4326` (grados), todo cálculo métrico de anchos de banda Kernel, radios en metros de la función $K$ de Ripley y matrices de distancia se ejecuta reproyectando en memoria a **`EPSG:32717` (WGS84 / UTM Zona 17S, unidades en metros)**.
@@ -555,13 +592,13 @@ Para evitar el *Problema de la Unidad Espacial Modificable (MAUP)* y los sesgos 
 | **Autocorrelación Espacial: $I$ de Moran Global y LISA** | $I = \frac{n}{\sum_i \sum_j w_{ij}} \frac{\sum_i \sum_j w_{ij}(x_i - \bar{x})(x_j - \bar{x})}{\sum_i (x_i - \bar{x})^2}$ usando matriz de contigüidad `Queen` ($W$ estandarizada por filas). | `libpysal` + `esda.moran` | Cuantifica el contagio territorial intercantonal/interprovincial y los cuadrantes LISA (`Alto-Alto`, `Bajo-Bajo`, `Alto-Bajo`, `Bajo-Alto`), justificando incluir el rezago espacial $W \cdot y_{t-1}$ en la Fase 7. |
 | **Autocorrelación Temporal y Cruzada (`ACF`, `PACF`, `CCF`)** | Correlaciones seriales hasta $k = 24$ meses y correlaciones cruzadas rezagadas entre provincias e indicadores. | `statsmodels.tsa.stattools` | Identifica memoria corta/estacional ($s = 12$) y rezagos líderes entre covariables y homicidios. |
 
-#### 6.4 Caracterización de Relaciones entre Indicadores de Seguridad y Homicidios (`correlaciones_exogenas.py` — Cumple OE1)
+#### 6B.4 Caracterización de Relaciones entre Indicadores de Seguridad y Homicidios (`correlaciones_exogenas.py` — Cumple OE1)
 
 Documenta formalmente la presencia —o ausencia— de asociación estadística entre la incidencia de homicidios intencionales y dos grupos de variables:
 - **Indicadores endógenos/internos rezagados del evento violento:** proporción de muertes por arma de fuego (`tipo_arma == "FUEGO"`), participación de `SICARIATO` y `ASESINATO`, ocurrencia en `VIA PUBLICA`, franja nocturna y edad mediana de las víctimas.
 - **Indicadores exógenos oficiales (`data/external/`):** proyecciones demográficas INEC, indicadores laborales/económicos (ENEMDU/BCE: desempleo, empleo inadecuado, IPC/IDEAC), series institucionales de seguridad pública (incautaciones/operativos disponibles en datos abiertos MDG/Policía Nacional, crisis penitenciaria SNAI) y cronología normativa de Estados de Excepción.
 
-#### 6.5 Decisión Arquitectónica de Corte Temporal: Coexistencia `2010–2023` (Plan) vs. `2010–2024` (Cobertura Ampliada)
+#### 6B.5 Decisión Arquitectónica de Corte Temporal: Coexistencia `2010–2023` (Plan) vs. `2010–2024` (Cobertura Ampliada)
 
 > [!IMPORTANT]
 > **Parametrización limpia sin reescritura de código (`ANIO_CORTE_ANALISIS` y `ANIO_TEST` en `src/ingesta/config.py`):**
@@ -823,7 +860,11 @@ python -m src.reportes.metricas_pipeline
 python -m src.visualizacion.mapa_diagnostico  # Genera mapas continental e insular (Galápagos)
 python -m src.validacion_geo.insular          # Valida y exporta homi_galapagos_referencia.parquet
 
-# Suite completa de pruebas automatizadas (124 tests)
+# Ejecución autónoma de submódulos de Fase 6A (Auditoría Exógenas + Unidades Espaciales / Tasas)
+python -m src.eda_espaciotemporal.auditar_exogenas       # Genera reports/eda/auditoria_exogenas_raw.md
+python -m src.eda_espaciotemporal.unidades_espaciales    # Genera data/processed/fase6a/ y verificacion_poblacion_tasas.md
+
+# Suite completa de pruebas automatizadas (154 tests: 124 Fases 1–5 + 30 Fase 6A)
 python -m pytest tests/ -v
 ```
 
@@ -856,6 +897,10 @@ python -m pytest tests/ -v
 - GeoPandas opera sobre **GEOS** (geometría planar) por defecto, replicando el comportamiento de `sf_use_s2(FALSE)` en R sin configuración extra.
 - Reemplazar el bucle `for` cantón por cantón por un único `gpd.sjoin(..., predicate="intersects")` con índice espacial R-tree reduce la complejidad de $O(n \times m)$ a $O(n \log m)$, ejecutando todo el pipeline de Fases 1 a 5 en pocos segundos.
 
+### ¿Por qué la Fase 6A construye la capa continental en `EPSG:32717` y tasas mensuales crudas no anualizadas?
+- **Continuidad topológica y métrica (`218` cantones sin huecos):** Disolver las 3 ex-ZND (`9001`, `9003`, `9004`) y recodificar La Concordia (`0808 → 2302`) directamente sobre `EPSG:32717` (UTM 17S en metros) garantiza áreas y matrices de contigüidad Queen/Rook exactas para **Fase 6B** sin distorsión angular; al superponer puntos de `homi_final.gpkg` (`EPSG:4326`), se reproyecta explícitamente con `.to_crs(...)`.
+- **Separación de datos base frente a modelado estadístico:** `poblacion_cantonal_2010_2035.parquet` conserva los `221` cantones oficiales (`es_galapagos`), mientras que los paneles de tasas (`218` cantones) guardan `homicidios`, `poblacion` y `tasa_mensual_no_anualizada_100k` (sin factor `×12` ni suavizado Bayesiano) para preservar exactitud aditiva (`sum(meses) == tasa_anual_100k`) y dejar cualquier suavizado o ajuste estadístico a las Fases 6B y 7.
+
 ---
 
 ## 7. Planificación Operativa por Sprints — Scrum Dual (Daniel y Dillan)
@@ -873,7 +918,7 @@ En concordancia con las **Secciones 9, 10, 11 y 12 del Plan de Tesis**, el desar
 
 ```mermaid
 flowchart LR
-    S0["Base Completada ✅\nFases 1 a 5 (Hito H3)\n124 tests aprobados"] --> S1["Sprints 1–2 🟣\nFASE 6: EDA Espacio-Temporal\n(Hito H4)"]
+    S0["Base Completada ✅\nFases 1–5 + Fase 6A\n154 tests aprobados"] --> S1["Sprints 1–2 🟣\nFASE 6B: EDA Espacio-Temporal\n(Hito H4)"]
     S1 --> S3["Sprints 3–5 🔵\nFASE 7: Modelado Multivariante\n4 Familias + MLflow (Hito H5)"]
     S3 --> S6["Sprint 6 🟠\nFASE 8: Evaluación Block/Forward\n3 Familias Métricas (Hito H6)"]
     S6 --> S7["Sprints 7–8 🟢\nFASE 9: FastAPI + Streamlit\nHugging Face + Tesis (Hitos H7–H8)"]
@@ -887,8 +932,8 @@ flowchart LR
 
 | Sprint (Duración) | Fase / Hito | Responsabilidades **Daniel (Autor 1)** | Responsabilidades **Dillan (Autor 2)** | Trabajo Conjunto y *Definition of Done (DoD)* |
 |---|---|---|---|---|
-| **Sprint 1** *(2 sem)* | **Fase 6 (Parte 1)** · Rumbo a `H4` | Recolección y estandarización de series exógenas (`data/external/`: población INEC, empleo/IPC, hitos de seguridad). Implementación de `analisis_temporal.py` (series `MS/QS/YS`, descomposición `STL`, quiebres `PELT`, distribuciones horarias/semanales). | Implementación de `unidades_espaciales.py` (evaluación cantonal/provincial + generación de malla hexagonal **H3 ~1 km** y cuadrícula UTM 17S en `unidades_espaciales_h3.gpkg`) y mapas de densidad **KDE** (`analisis_espacial.py`). | Parametrización de `ANIO_TEST` (`2023` y `2024`) en `config.py`, revisión cruzada de PR y primeros tests en `tests/test_eda_espaciotemporal.py`. |
-| **Sprint 2** *(2 sem)* | **Fase 6 (Cierre)** · **Hito H4** | Implementación de `correlaciones_exogenas.py` (`ACF`, `PACF`, `CCF` y matrices de asociación entre indicadores de seguridad y homicidios para **OE1**). Redacción técnica de hallazgos temporales. | Implementación de **K de Ripley** (`pointpats`), detección de hotspots **Getis-Ord $G_i^*$** y autocorrelación **I de Moran** global/LISA (`esda`). Generación de cartografía exploratoria en `reports/eda/`. | Integración del reporte de EDA espacio-temporal (**OE1 completado**), validación con el tutor y cierre de `tests/test_eda_espaciotemporal.py`. |
+| **Sprint 1** *(2 sem)* | **Fase 6B (Parte 1)** · Rumbo a `H4` *(sobre base Fase 6A ✅)* | Parsers dedicados de series exógenas ya auditadas (IPC BCE `Cuadro`, Empleo REESS `1_1_8`, hitos de seguridad). Implementación de `analisis_temporal.py` (series `MS/QS/YS`, descomposición `STL`, quiebres `PELT`, distribuciones horarias/semanales). | Extensión micro-espacial sobre los `218` cantones de Fase 6A: generación de malla hexagonal **H3 ~1 km** y cuadrícula UTM 17S en `unidades_espaciales_h3.gpkg` y mapas de densidad **KDE** (`analisis_espacial.py`). | Parametrización de `ANIO_TEST` (`2023` y `2024`) en `config.py`, revisión cruzada de PR y primeros tests en `tests/test_eda_espaciotemporal.py`. |
+| **Sprint 2** *(2 sem)* | **Fase 6B (Cierre)** · **Hito H4** | Implementación de `correlaciones_exogenas.py` (`ACF`, `PACF`, `CCF` y matrices de asociación entre indicadores de seguridad y homicidios para **OE1**). Redacción técnica de hallazgos temporales. | Implementación de **K de Ripley** (`pointpats`), detección de hotspots **Getis-Ord $G_i^*$** y autocorrelación **I de Moran** global/LISA (`esda`). Generación de cartografía exploratoria en `reports/eda/`. | Integración del reporte de EDA espacio-temporal (**OE1 completado**), validación con el tutor y cierre de `tests/test_eda_espaciotemporal.py`. |
 | **Sprint 3** *(2 sem)* | **Fase 7 (Parte 1)** · Base `OE2` | Construcción de `exogenas.py` y `diagnostico_previo.py` (`ADF/KPSS`, causalidad de `Granger`, cointegración de `Johansen`, selección `AIC/BIC` y control `VIF`). Implementación de `baselines.py` (`Seasonal Naive`, `SARIMA`). | Construcción de `panel_multivariante.py` (tasas por `100k` hab., rezagos espaciales $W \cdot y_{t-1}$, ventanas sin *data leakage*) y configuración del servidor/bitácora local de **`MLflow`** (`tracking_mlflow.py`). | Contrato único de entrada/salida para todos los modelos, verificación de ausencia total de *leakage* en `tests/test_modelado.py` y registro de baselines en `MLflow`. |
 | **Sprint 4** *(2 sem)* | **Fase 7 (Parte 2)** · Rumbo a `H5` | Implementación y ajuste en `econometricos.py` (**`ARIMAX`/`SARIMAX`**, **`VAR`/`VARX`** con `IRF`/`FEVD`, y **`VECM`**) + inicio de `procesos_puntuales.py` (proceso auto-excitante **`Hawkes` / `ETAS`**). | Implementación y entrenamiento en GPU de redes recurrentes en `ia_deep_learning.py` (**`LSTM`** y **`GRU`** multivariantes con salidas probabilísticas/cuantílicas) + retador tabular **`LightGBM`/`XGBoost`**. | Revisión cruzada de hiperparámetros, validación temporal `80/20` consistente y serialización de artefactos intermedios en `models/`. |
 | **Sprint 5** *(2 sem)* | **Fase 7 (Cierre)** · **Hito H5** | Implementación y calibración del **Proceso de Cox Log-Gaussiano (`LGCP`)** / kriging de intensidad espacial en `procesos_puntuales.py` sobre zonas/malla H3. Documentación matemática en Cap. III. | Implementación de arquitectura basada en atención (**`Transformer` / `Temporal Fusion Transformer — TFT`**) y análisis de explicabilidad **`SHAP`** en `ia_deep_learning.py`. | Consolidación de **5+ modelos entrenados y auditados en `MLflow`** (**OE2 completado**), congelamiento de pesos candidatos en `models/` y suite `test_modelado.py` en verde. |
