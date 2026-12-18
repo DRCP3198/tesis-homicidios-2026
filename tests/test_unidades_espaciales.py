@@ -1,18 +1,42 @@
-"""Pruebas unitarias e integracion para src/eda_espaciotemporal/unidades_espaciales.py."""
+"""Pruebas unitarias e integracion para src/eda_espaciotemporal/unidades_espaciales.py.
 
+¿Qué hace este archivo de pruebas explicado desde cero?
+-------------------------------------------------------
+En vez de esperar a que un error aparezca meses después en una gráfica de la tesis, `pytest`
+ejecuta automáticamente estas 22 pruebas en pocos segundos cada vez que corres:
+    .venv\\Scripts\\pytest.exe tests/test_unidades_espaciales.py -v
+
+¿Cómo funciona la estrategia de "maqueta sintética" usada aquí?
+1. En la primera parte del archivo creamos un **Ecuador de juguete (sintético)** dentro de
+   una carpeta temporal desechable (`tmp_path`), pero con la MISMA complejidad del país real:
+   24 provincias, 221 cantones (218 continentales + 3 de Galápagos), los 6 alias del Excel,
+   los homónimos `Bolívar` / `Olmedo` / `Loja`, las Ñ dañadas (`RUMIÐAHUI`, `LOGROÐO`),
+   La Concordia en `0808 -> 2302`, 1 polígono roto tipo "moño" (`bowtie`) y las 3 ex-ZND.
+2. En los Escenarios 1 a 13 vamos "rompiendo" adrede una pieza distinta de esa maqueta cada
+   vez (ej. cambiamos 1 habitante en la fila 15, metemos población negativa, fingimos que QGIS
+   bloqueó un archivo) para comprobar que nuestro código **atrapa el error y protege los datos**.
+3. Al final (Escenario 14) hacemos una prueba real de extremo a extremo (*integración*): lee
+   los 3 archivos REALES de tu tesis en modo solo lectura y guarda sus salidas en `tmp_path`
+   (nunca sobrescribe tu carpeta real `data/processed/fase6a/`).
+"""
+
+# `from __future__ import annotations`: permite usar pistas de tipos modernas en Python 3.13.
 from __future__ import annotations
 
-import hashlib
-import os
-import shutil
-from pathlib import Path
+# ── Librería estándar de Python ──
+import hashlib  # Calcula huellas digitales únicas de archivos (SHA-256) para comprobar que un archivo NO cambió ni un solo byte.
+import os  # Lo usamos en el Escenario 11 para simular que Windows/QGIS bloquea `os.replace`.
+import shutil  # (`sh` = shell + `util` = utilidades): aquí usamos `shutil.copy2` para clonar el Excel sintético antes de alterarlo en cada test.
+from pathlib import Path  # Manejo seguro de rutas de archivos/carpetas.
 
-import geopandas as gpd
-import openpyxl
-import pandas as pd
-import pytest
-from shapely.geometry import GeometryCollection, LineString, Polygon, box
+# ── Librerías de terceros ──
+import geopandas as gpd  # Para construir el shapefile sintético y releer el `.gpkg` generado.
+import openpyxl  # Para fabricar y modificar los Excel sintéticos de prueba.
+import pandas as pd  # Para construir el Parquet sintético y comparar tablas con `pd.testing.assert_frame_equal`.
+import pytest  # Motor de pruebas automáticas (`raises`, `fixture`, `mark.parametrize`, `approx`, `tmp_path`, `monkeypatch`, `capsys`).
+from shapely.geometry import GeometryCollection, LineString, Polygon, box  # Figuras geométricas de juguete (`box` dibuja un rectángulo simple).
 
+# ── Módulo que estamos poniendo a prueba (`ue` = abreviatura corta de `unidades_espaciales`) ──
 from src.eda_espaciotemporal import unidades_espaciales as ue
 from src.eda_espaciotemporal.unidades_espaciales import (
     ALIAS_CANTONES_EXCEL,
@@ -37,8 +61,12 @@ from src.eda_espaciotemporal.unidades_espaciales import (
     main,
 )
 
+# Diccionario inverso de `MESES_ES_A_INT`: traduce número -> texto (`1 -> "ENERO"`, ..., `12 -> "DICIEMBRE"`).
+# Lo usamos para escribir homicidios sintéticos en el mismo formato que trae `homi_final.parquet`.
 INT_A_MES_ES = {v: k for k, v in MESES_ES_A_INT.items()}
 
+# Las 24 provincias oficiales de Ecuador en formato `(codigo_2_digitos, nombre_con_tildes_B11, nombre_pestana_excel)`.
+# Fíjate en los nombres cortos de pestaña (`"Morona"`, `"Zamora"`, `"Santo Domingo"`): imitan al Excel real del INEC!
 PROVINCIAS_BASE: tuple[tuple[str, str, str], ...] = (
     ("01", "Azuay", "Azuay"),
     ("02", "Bolívar", "Bolivar"),
@@ -66,6 +94,13 @@ PROVINCIAS_BASE: tuple[tuple[str, str, str], ...] = (
     ("24", "Santa Elena", "Santa Elena"),
 )
 
+# Cantones "estrella" incluidos a propósito en la maqueta porque prueban todos los casos difíciles reales:
+# - Los 6 alias de `ALIAS_CANTONES_EXCEL` (4 en Guayas, 1 en Orellana, 1 en Pichincha).
+# - Los homónimos multiprovinciales (`Bolívar` en `04` y `13`; `Olmedo` en `11` y `13`; `Loja` prov/cantón `1101`).
+# - Las Ñ corruptas del shapefile (`LOGROÐO` `1408` y `RUMIÐAHUI` `1705`).
+# - Los 3 cantones destino de las ex-ZND (`0304` La Troncal, `1003` Cotacachi, `1304` El Carmen).
+# - Los 3 cantones de Galápagos (`2001`, `2002`, `2003`).
+# - La Concordia (`2302` vigente, pero `0808` en el shapefile 2012).
 CANTONES_ESPECIALES: dict[str, list[tuple[str, str, str, str]]] = {
     # (dpa_canton, etiqueta_excel, nombre_shp_raw, dpa_canton_shp)
     "01": [("0101", "Cuenca", "CUENCA", "0101")],
@@ -106,7 +141,14 @@ CANTONES_ESPECIALES: dict[str, list[tuple[str, str, str, str]]] = {
 
 
 def _construir_catalogo_sintetico() -> list[dict[str, str]]:
-    """Genera exactamente 221 cantones (218 continentales + 3 Galapagos) en 24 provincias."""
+    """Genera exactamente 221 cantones (218 continentales + 3 Galapagos) en 24 provincias.
+
+    ¿Por qué inventamos cantones de relleno (`"Cantón 01 02"`, `"Cantón 02 01"`, ...)?
+    Porque `unidades_espaciales.py` exige estrictamente 221 cantones reales (no tiene modos
+    de "mentira"). Entonces primero metemos nuestros 23 cantones especiales reales y luego
+    repartimos 198 cantones sintéticos livianos entre las 23 provincias continentales hasta
+    completar `218 + 3 = 221` (evitando el código `"0808"` reservado a La Concordia).
+    """
     catalogo: list[dict[str, str]] = []
     usados_por_prov: dict[str, set[str]] = {}
 
@@ -166,6 +208,14 @@ def _escribir_excel_sintetico(
     *,
     usar_float_entero: bool = False,
 ) -> None:
+    """Fabrica un libro `.xlsx` sintético con el diseño exacto del Excel oficial del INEC:
+    pestaña `Indice` + 24 pestañas provinciales con `B11`, celdas combinadas `C13:O13`
+    ("Estimación") y `P13:AB13` ("Proyección"), años `2010..2035` en fila 14, total provincial
+    en fila 15, cantones desde fila 16 y filas vacías acolchadas hasta la fila 42.
+
+    Si `usar_float_entero=True`, escribe una población como decimal exacto (`101010.0`) para
+    comprobar que `_parsear_entero_exacto` lo acepta sin error y lo guarda como `int64`.
+    """
     wb = openpyxl.Workbook()
     ws_idx = wb.active
     ws_idx.title = "Indice"
@@ -220,6 +270,16 @@ def _escribir_shapefile_sintetico(
     epsg: int = EPSG_SALIDA,
     znd_extra: tuple[str, str] | None = None,
 ) -> None:
+    """Fabrica un shapefile sintético de 224 cuadrados de 1 km x 1 km (`1,000,000 m²` cada uno)
+    ubicados en coordenadas UTM 17S (`EPSG:32717`) para imitar a `nxcantones.shp`:
+    - El cantón `0101` (Cuenca) se dibuja adrede como un polígono en forma de moño (`bowtie`)
+      inválido para probar que `make_valid()` lo repara correctamente.
+    - La Concordia (`2302`) se escribe con sus códigos antiguos de 2012 (`08` / `0808` / `ESMERALDAS`).
+    - Se agregan las 3 ex-ZND (`9001`, `9003`, `9004`); al disolverse con su cantón destino,
+      el área de cada destino debe pasar exactamente de `1,000,000 m²` a `2,000,000 m²`!
+    - Parámetros `epsg` y `znd_extra`: permiten inyectar un CRS equivocado (`4326`) o una 4ta ZND
+      desconocida para verificar que el pipeline los rechaza con `ValueError`.
+    """
     filas: list[dict[str, object]] = []
     origen_x = 500_000.0
     origen_y = 9_800_000.0
@@ -284,6 +344,9 @@ def _escribir_homicidios_sinteticos(
     ruta: Path,
     eventos: list[tuple[str, int, int, str, str]],
 ) -> None:
+    """Crea un archivo `.parquet` pequeño de homicidios con los mismos tipos de columna
+    (`datetime64`, `Int64`, `category`) que tiene `data/processed/homi_final.parquet`.
+    """
     df = pd.DataFrame(
         {
             "fecha_hecho": pd.to_datetime([e[0] for e in eventos]),
@@ -297,6 +360,12 @@ def _escribir_homicidios_sinteticos(
 
 
 def _eventos_base() -> list[tuple[str, int, int, str, str]]:
+    """Lista fija de 19 homicidios sintéticos elegidos estratégicamente para cubrir:
+    - Homónimos (`BOLIVAR` en Carchi vs. Manabí, `OLMEDO` en Loja vs. Manabí, `LOJA`).
+    - La Concordia (`4` eventos repartidos entre `2010–2023` y `2024`).
+    - Varios meses en un mismo año para Quito (`2024`) y probar el cierre aditivo mensual-anual.
+    - Los 2 cantones cuya `Ñ` estaba corrupta en el shapefile (`RUMINAHUI` y `LOGRONO`).
+    """
     return [
         # Homonimos BOLIVAR (Carchi vs Manabi), OLMEDO (Loja vs Manabi) y LOJA
         ("2010-01-15", 2010, 1, "CARCHI", "BOLIVAR"),
@@ -324,8 +393,13 @@ def _eventos_base() -> list[tuple[str, int, int, str, str]]:
     ]
 
 
+# `@pytest.fixture(scope="module")`: es una "estación de preparación compartida".
+# En vez de fabricar de cero el Excel de 24 hojas y el shapefile de 224 polígonos 22 veces
+# (una por cada test), `scope="module"` le dice a `pytest`: "fabrícalo UNA sola vez al inicio
+# de este archivo usando `tmp_path_factory`, y compártelo (en solo lectura) con todos los tests".
 @pytest.fixture(scope="module")
 def insumos_sinteticos_base(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
+    """Construye una única maqueta base limpia (Excel + Shapefile + Parquet) en disco temporal."""
     base_dir = tmp_path_factory.mktemp("fase6a_base_sintetica")
     catalogo = _construir_catalogo_sintetico()
     excel_path = base_dir / "poblacion.xlsx"
@@ -345,11 +419,17 @@ def insumos_sinteticos_base(tmp_path_factory: pytest.TempPathFactory) -> dict[st
 
 
 def _copiar_excel(origen: Path, destino: Path) -> Path:
+    """Clona el Excel base a una copia desechable dentro de `tmp_path` para poder "dañarlo"
+    en un test sin arruinar la maqueta compartida de los demás tests.
+    """
     shutil.copy2(origen, destino)
     return destino
 
 
 def _sha256(ruta: Path) -> str:
+    """Calcula la huella digital criptográfica SHA-256 (64 caracteres hexadecimales) de un archivo.
+    Si cambia aunque sea 1 solo bit del archivo, la huella cambia por completo.
+    """
     return hashlib.sha256(ruta.read_bytes()).hexdigest()
 
 
@@ -359,13 +439,20 @@ def _sha256(ruta: Path) -> str:
 def test_error_descuadre_fila_15_excel(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Comprueba que si el total provincial (celda `C15` de Azuay, año 2010) se altera en +1
+    habitante y ya no cuadra con la suma de sus cantones, el pipeline aborte con `ValueError`
+    indicando el nombre de la hoja (`Azuay`), el año (`2010`) y el motivo (`descuadre fila 15`).
+    """
     excel_mut = _copiar_excel(insumos_sinteticos_base["excel_path"], tmp_path / "descuadre.xlsx")
     wb = openpyxl.load_workbook(excel_mut)
     ws = wb["Azuay"]
-    ws["C15"] = int(ws["C15"].value) + 1
+    ws["C15"] = int(ws["C15"].value) + 1  # Rompemos el cuadre contable por solo 1 habitante.
     wb.save(excel_mut)
     wb.close()
 
+    # `with pytest.raises(ValueError) as excinfo:` significa:
+    # "Esperamos que el código dentro de este bloque FALLE con `ValueError`; guarda el error en `excinfo`".
+    # Si el código NO lanzara el error, `pytest` marcaría el test como FAILED!
     with pytest.raises(ValueError) as excinfo:
         ejecutar_pipeline(
             excel_path=excel_mut,
@@ -384,10 +471,15 @@ def test_error_descuadre_fila_15_excel(
 # =========================================================================
 # Escenario 2: Valores de poblacion invalidos y float entero exacto valido
 # =========================================================================
+# `@pytest.mark.parametrize(...)`: decorador genial de `pytest` que ejecuta esta misma función
+# 5 veces automáticamente (una prueba por cada valor de la lista: `0`, `-50`, `123.45`, `None`, `True`).
 @pytest.mark.parametrize("valor_invalido", [0, -50, 123.45, None, True])
 def test_error_poblacion_invalida_excel(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path, valor_invalido: object
 ) -> None:
+    """Verifica que ninguna celda de población pueda ser `0`, negativa, decimal con fracción
+    (`123.45`), vacía (`None`, típica de fórmulas sin caché) ni booleana (`True`).
+    """
     excel_mut = _copiar_excel(insumos_sinteticos_base["excel_path"], tmp_path / "pob_inv.xlsx")
     wb = openpyxl.load_workbook(excel_mut)
     ws = wb["Azuay"]
@@ -395,6 +487,7 @@ def test_error_poblacion_invalida_excel(
     wb.save(excel_mut)
     wb.close()
 
+    # `match="poblacion invalida"` además exige que el mensaje del `ValueError` contenga ese texto.
     with pytest.raises(ValueError, match="poblacion invalida"):
         ejecutar_pipeline(
             excel_path=excel_mut,
@@ -409,6 +502,9 @@ def test_error_poblacion_invalida_excel(
 def test_acepta_poblacion_float_entero_exacto(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Caso positivo: si Excel guardó un número entero como float exacto (ej. `101010.0`),
+    el lector SÍ debe aceptarlo y convertir la columna entera a `int64`.
+    """
     excel_float = tmp_path / "pob_float.xlsx"
     _escribir_excel_sintetico(
         excel_float, insumos_sinteticos_base["catalogo"], usar_float_entero=True
@@ -428,10 +524,13 @@ def test_acepta_poblacion_float_entero_exacto(
 # =========================================================================
 # Escenario 3: Celdas fuera de rango (fila vacia con datos o columna AC)
 # =========================================================================
+# Se ejecuta 3 veces: probando basura en la primera fila vacía (`C19`), en una fila posterior (`B21`)
+# y en la columna extra `AC` (`AC16`), que nunca debería tener datos.
 @pytest.mark.parametrize("caso", ["primera_fila_vacia", "fila_posterior", "columna_ac"])
 def test_error_celdas_inesperadas_excel(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path, caso: str
 ) -> None:
+    """Asegura que el lector detecte y rechace datos escondidos fuera de la tabla cantonal."""
     excel_mut = _copiar_excel(insumos_sinteticos_base["excel_path"], tmp_path / f"{caso}.xlsx")
     wb = openpyxl.load_workbook(excel_mut)
     ws = wb["Galapagos"]  # 3 cantones -> filas 16, 17, 18; fila 19 es la primera vacia
@@ -461,6 +560,12 @@ def test_error_celdas_inesperadas_excel(
 def test_error_canton_no_mapeado_y_alias_sin_usar(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Prueba dos candados estrictos sobre los nombres del Excel:
+    - Caso A: un cantón inventado (`"Cantón Desconocido"`) debe disparar `ValueError`.
+    - Caso B: si en el Excel cambiamos `"Distrito Metropolitano de Quito"` por `"Quito"`, una
+      de las 6 reglas de `ALIAS_CANTONES_EXCEL` queda sin usarse (0 usos en vez de 1) y el
+      chequeo de cobertura biyectiva avisa que el Excel cambió de formato!
+    """
     # Caso A: canton desconocido en Excel
     excel_desc = _copiar_excel(insumos_sinteticos_base["excel_path"], tmp_path / "desc.xlsx")
     wb = openpyxl.load_workbook(excel_desc)
@@ -506,6 +611,9 @@ def test_error_canton_no_mapeado_y_alias_sin_usar(
 def test_error_homicidio_no_mapeado_o_galapagos(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Verifica que si en `homi_final.parquet` se colara un cantón inexistente (`CANTON FANTASMA`)
+    o un registro de Galápagos (`SANTA CRUZ`), `_conciliar_homicidios` aborte de inmediato.
+    """
     homi_desc = tmp_path / "homi_desc.parquet"
     _escribir_homicidios_sinteticos(
         homi_desc, [*_eventos_base(), ("2023-01-01", 2023, 1, "AZUAY", "CANTON FANTASMA")]
@@ -541,6 +649,10 @@ def test_error_homicidio_no_mapeado_o_galapagos(
 def test_error_inconsistencia_temporal_y_na(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Inyecta 3 errores temporales a la vez en un Parquet sintético (año descuadrado, mes
+    descuadrado y nulos `NaT`/`pd.NA`) para comprobar que se reportan los 3 juntos sin explotar
+    al evaluar máscaras booleanas con valores vacíos.
+    """
     homi_bad = tmp_path / "homi_bad_time.parquet"
     df_bad = pd.DataFrame(
         {
@@ -574,6 +686,10 @@ def test_error_inconsistencia_temporal_y_na(
 def test_homonimos_y_puente_la_concordia(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Verifica que los homónimos NO se mezclen (`BOLIVAR` 0402 vs. 1302; `OLMEDO` 1116 vs. 1318;
+    `LOJA` 1101) y que los 4 homicidios sintéticos de La Concordia caigan exactamente en `2302`
+    con `dpa_provin="23"`, `dpa_canton_shp="0808"` y etiquetas con tildes intactas.
+    """
     res = ejecutar_pipeline(
         excel_path=insumos_sinteticos_base["excel_path"],
         homi_path=insumos_sinteticos_base["homi_path"],
@@ -610,6 +726,13 @@ def test_homonimos_y_puente_la_concordia(
 def test_disolucion_ex_znd_y_reparacion_geometrica(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Comprueba la geometría de la capa continental:
+    - Exactamente `218` polígonos válidos en `EPSG:32717` y solo 3 columnas (`COLUMNAS_GPKG`).
+    - Se reparó el `1` polígono moño (`bowtie`) de entrada.
+    - Las 3 ex-ZND se disolvieron: el área de `0304`, `1003` y `1304` pasó de `1,000,000 m²`
+      a `2,000,000 m²` (`pytest.approx` compara decimales permitiendo redondeo mínimo).
+    - `_asegurar_poligono` limpia una `GeometryCollection` que mezcla un cuadrado y una línea.
+    """
     res = ejecutar_pipeline(
         excel_path=insumos_sinteticos_base["excel_path"],
         homi_path=insumos_sinteticos_base["homi_path"],
@@ -642,6 +765,9 @@ def test_disolucion_ex_znd_y_reparacion_geometrica(
 def test_error_crs_invalido_y_ex_znd_no_mapeada(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Verifica que un shapefile en grados (`EPSG:4326` en vez de `32717`) o con una 4ta ZND
+    desconocida (`9099`) sean rechazados con `ValueError`.
+    """
     shp_4326 = tmp_path / "shp_4326.shp"
     _escribir_shapefile_sintetico(shp_4326, insumos_sinteticos_base["catalogo"], epsg=4326)
     with pytest.raises(ValueError, match="CRS invalido"):
@@ -677,6 +803,12 @@ def test_error_crs_invalido_y_ex_znd_no_mapeada(
 def test_paneles_balanceados_tasas_y_cruce_espacial_1_a_n(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Verifica las propiedades matemáticas y de cruce de los 4 artefactos:
+    - Cardinalidades exactas (`5,746`, `3,270`, `39,240`), ceros explícitos y error aditivo `<= 1e-9`.
+    - Tasa mensual SIN multiplicar por 12 (Quito 2024-02).
+    - Etiquetas `estimacion`/`proyeccion` (corte 2022) y `plan_2010_2023`/`extension_2024` (corte 2023).
+    - Cruce espacial `1:N` (`validate="one_to_many"`) entre `.gpkg` y panel anual sin columnas `_x`/`_y`.
+    """
     res = ejecutar_pipeline(
         excel_path=insumos_sinteticos_base["excel_path"],
         homi_path=insumos_sinteticos_base["homi_path"],
@@ -740,6 +872,10 @@ def test_paneles_balanceados_tasas_y_cruce_espacial_1_a_n(
 def test_no_sobrescribe_salidas_previas_ante_error(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Prueba de seguridad: corre una primera vez válida y guarda las huellas SHA-256 de los 5
+    archivos; luego corre una segunda vez con un Excel roto (`C15 = 1`) y verifica que las 5
+    huellas SHA-256 siguen IDÉNTICAS (ningún archivo anterior fue tocado ni corrompido).
+    """
     out_dir = tmp_path / "out"
     rep_path = tmp_path / "rep.md"
     ejecutar_pipeline(
@@ -787,6 +923,11 @@ def test_limpieza_temporales_ante_permission_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Usa `monkeypatch` (suplantador temporal de `pytest`) para fingir que QGIS tiene bloqueado
+    el archivo `.gpkg` durante `os.replace(...)`. Verifica que:
+    1. Se lanza `PermissionError` nombrando el archivo `.gpkg` bloqueado.
+    2. El bloque `finally` borró todos los archivos temporales `*.tmp.*` sin dejar basura en disco.
+    """
     out_dir = tmp_path / "out_perm"
     rep_path = tmp_path / "rep_perm.md"
 
@@ -817,6 +958,11 @@ def test_limpieza_temporales_ante_permission_error(
 def test_idempotencia_y_determinismo_cli(
     insumos_sinteticos_base: dict[str, object], tmp_path: Path
 ) -> None:
+    """Ejecuta el comando CLI `main(argv)` DOS veces seguidas sobre los mismos insumos y verifica:
+    - Idempotencia: ambas corridas devuelven código `0` y producen exactamente las mismas tablas
+      (`pd.testing.assert_frame_equal`) y las mismas geometrías (`geom_equals`).
+    - Determinismo byte a byte: `md_1 == md_2`, sin filtrar rutas `C:\\Users\\` ni timestamps `UTC`.
+    """
     out_dir = tmp_path / "out_cli"
     rep_path = tmp_path / "reporte_cli.md"
     argv = [
@@ -870,6 +1016,12 @@ def test_cli_manejo_errores(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Prueba cómo responde la terminal (`main(...)`) ante 3 fallos reales: shapefile inexistente,
+    shapefile corrupto y Excel corrupto.
+    `capsys` ("capture system output") es un micrófono de `pytest` que captura lo que el script
+    imprime en `stderr`; verificamos que siempre devuelva código `1`, contenga `"[ERROR]"` y sea
+    100% ASCII seguro (`.isascii()`) para no fallar en consolas Windows `cp1252`.
+    """
     # Caso A: --shp-path inexistente (FileNotFoundError)
     rc_missing = main(
         [
@@ -939,6 +1091,13 @@ def test_cli_manejo_errores(
 # Escenario 14 (Integracion solo lectura sobre insumos reales -> tmp_path)
 # =========================================================================
 def test_integracion_insumos_reales_en_tmp_path(tmp_path: Path) -> None:
+    """Prueba de integración real (E2E = End-to-End / extremo a extremo): lee los 3 archivos
+    REALES de tu proyecto (`Tabulado_cantonal`, `homi_final.parquet`, `nxcantones.shp`) en modo
+    solo lectura y escribe las 5 salidas en una carpeta desechable `tmp_path` (sin tocar
+    `data/processed/fase6a/`). Confirma todos los números reales de la tesis: `5,746` filas de
+    población, `3,270` anuales, `39,240` mensuales, `218` polígonos, `38,565` homicidios, `5`
+    cantones sin homicidios, `193` casos en La Concordia (`2302`/`0808`) y cruce `1:N` exacto.
+    """
     out_dir = tmp_path / "fase6a_real"
     rep_path = tmp_path / "verificacion_real.md"
 
