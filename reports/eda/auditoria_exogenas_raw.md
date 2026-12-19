@@ -1,6 +1,6 @@
 # Auditoría de Fuentes Exógenas Excel (`auditoria_exogenas_raw`)
 
-*   **Fecha UTC:** `2026-12-01T05:18:58Z`
+*   **Fecha UTC:** `2026-12-18T18:11:22Z`
 *   **Entorno:** Python `3.13.17` · `openpyxl 3.1.5` · Modo solo lectura
 *   **Directorio auditado:** `data/raw/variables_adicionales`
 *   **Catálogo territorial INEC:** INEC cargado (24 provincias, 221 códigos DPA cantón [218 cont. + 3 Galápagos], 219 nombres únicos de cantón, 3 ex-ZND código 90)
@@ -124,7 +124,7 @@
 | XML descomprimido / `sharedStrings.xml` | `0.99 MB` / `0.38 MB` |
 | Banderas de archivo | `Ninguna` |
 | Pestañas | `1` |
-| Tiempo de auditoría | `0.26 s` |
+| Tiempo de auditoría | `0.34 s` |
 | Nota diagnóstica | 1 pestaña(s) inspeccionada(s). |
 
 | # | ID | Pestaña | Visibilidad | Tipo | Dim. declarada | Filas no vacías × Max col | Combinadas | Fórmulas sin caché |
@@ -192,7 +192,7 @@
 | XML descomprimido / `sharedStrings.xml` | `66.19 MB` / `0.08 MB` |
 | Banderas de archivo | `Ninguna` |
 | Pestañas | `70` |
-| Tiempo de auditoría | `13.73 s` |
+| Tiempo de auditoría | `23.26 s` |
 | Nota diagnóstica | 70 pestaña(s) inspeccionada(s). |
 
 | # | ID | Pestaña | Visibilidad | Tipo | Dim. declarada | Filas no vacías × Max col | Combinadas | Fórmulas sin caché |
@@ -3673,7 +3673,7 @@
 | XML descomprimido / `sharedStrings.xml` | `0.71 MB` / `0.01 MB` |
 | Banderas de archivo | `Ninguna` |
 | Pestañas | `25` |
-| Tiempo de auditoría | `0.14 s` |
+| Tiempo de auditoría | `0.23 s` |
 | Nota diagnóstica | 25 pestaña(s) inspeccionada(s). |
 
 | # | ID | Pestaña | Visibilidad | Tipo | Dim. declarada | Filas no vacías × Max col | Combinadas | Fórmulas sin caché |

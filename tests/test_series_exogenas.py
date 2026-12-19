@@ -1,0 +1,1186 @@
+"""
+Suite de pruebas unitarias e integracion para `src/eda_espaciotemporal/series_exogenas.py`.
+
+Todas las escrituras ocurren exclusivamente en `tmp_path`, sin modificar
+`data/processed/fase6a/` ni `reports/eda/`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Callable
+
+import openpyxl
+import pandas as pd
+import pytest
+
+from src.eda_espaciotemporal import series_exogenas as se
+from src.eda_espaciotemporal.unidades_espaciales import (
+    ANIO_FIN_ESTIMACION,
+    ANIO_FIN_POBLACION,
+    ANIO_FIN_VENTANA_PLAN,
+    ANIO_INICIO_POBLACION,
+    ARCHIVO_POBLACION,
+    ARCHIVO_TASAS_MENSUAL,
+    DPA_PROVIN_GALAPAGOS,
+)
+
+PROVINCIAS_CANONICAS_24: tuple[tuple[str, str, str], ...] = (
+    ("01", "AZUAY", "Azuay"),
+    ("02", "BOLIVAR", "Bolívar"),
+    ("03", "CANAR", "Cañar"),
+    ("04", "CARCHI", "Carchi"),
+    ("05", "COTOPAXI", "Cotopaxi"),
+    ("06", "CHIMBORAZO", "Chimborazo"),
+    ("07", "EL ORO", "El Oro"),
+    ("08", "ESMERALDAS", "Esmeraldas"),
+    ("09", "GUAYAS", "Guayas"),
+    ("10", "IMBABURA", "Imbabura"),
+    ("11", "LOJA", "Loja"),
+    ("12", "LOS RIOS", "Los Ríos"),
+    ("13", "MANABI", "Manabí"),
+    ("14", "MORONA SANTIAGO", "Morona Santiago"),
+    ("15", "NAPO", "Napo"),
+    ("16", "PASTAZA", "Pastaza"),
+    ("17", "PICHINCHA", "Pichincha"),
+    ("18", "TUNGURAHUA", "Tungurahua"),
+    ("19", "ZAMORA CHINCHIPE", "Zamora Chinchipe"),
+    ("20", "GALAPAGOS", "Galápagos"),
+    ("21", "SUCUMBIOS", "Sucumbíos"),
+    ("22", "ORELLANA", "Orellana"),
+    ("23", "SANTO DOMINGO DE LOS TSACHILAS", "Santo Domingo de los Tsáchilas"),
+    ("24", "SANTA ELENA", "Santa Elena"),
+)
+
+MESES_BCE: tuple[str, ...] = (
+    "Ene",
+    "Feb",
+    "Mar",
+    "Abr",
+    "May",
+    "Jun",
+    "Jul",
+    "Ago",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dic",
+)
+
+MESES_REESS: tuple[str, ...] = (
+    "ene.",
+    "feb.",
+    "mar.",
+    "abr.",
+    "may.",
+    "jun.",
+    "jul.",
+    "ago.",
+    "sep.",
+    "oct.",
+    "nov.",
+    "dic.",
+)
+
+
+def _fmt_coma(valor: float) -> str:
+    return f"{valor:.10f}".replace(".", ",")
+
+
+def crear_excel_bce_sintetico(
+    ruta: Path,
+    *,
+    base_texto: str = "Unidad del cuadro: Índice, julio 2025-junio 2026=100; variación anual, mensual y acumulada",
+    omitir_periodo_indice: str | None = None,
+    desalinear_var_mensual: bool = False,
+    perturbar_var_mensual: tuple[str, float] | None = None,
+    celda_corrupta_indice: tuple[str, object] | None = None,
+) -> Path:
+    """Genera un libro BCE `Cuadro` sintético ligero con bloques desplazados y coma decimal."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Cuadro"
+
+    ws["A1"] = "BCEData Series Estadisticas y Datos - Banco Central del Ecuador"
+    ws["A5"] = "4.2.1 Índice de Precios al Consumidor"
+    ws["A6"] = base_texto
+    ws["A9"] = "Frecuencia: Mensual"
+
+    # Bloque 1: Indice (Ene 2006..Dic 2024 = 228 meses)
+    periodos_idx_completos = [
+        (anio, mes)
+        for anio in range(2006, 2025)
+        for mes in range(1, 13)
+    ]
+    periodos_idx = [
+        (anio, mes)
+        for anio, mes in periodos_idx_completos
+        if f"{anio:04d}-{mes:02d}" != omitir_periodo_indice
+    ]
+    idx_general: dict[str, float] = {}
+    idx_alimentos: dict[str, float] = {}
+
+    val_g = 60.0
+    val_a = 52.0
+    for i, (anio, mes) in enumerate(periodos_idx_completos):
+        p = f"{anio:04d}-{mes:02d}"
+        # Incluye meses con deflacion negativa valida (mes == 7)
+        factor_g = 0.9985 if mes == 7 else 1.0020
+        factor_a = 0.9960 if mes == 7 else 1.0028
+        if i > 0:
+            val_g *= factor_g
+            val_a *= factor_a
+        idx_general[p] = val_g
+        idx_alimentos[p] = val_a
+
+    ws["A11"] = "Unidad: Indice"
+    ws.cell(row=12, column=1, value="Serie")
+    for j, (anio, mes) in enumerate(periodos_idx, start=2):
+        ws.cell(row=12, column=j, value=f"{MESES_BCE[mes - 1]} {anio}")
+
+    ws.cell(row=13, column=1, value="Índice General - IPC")
+    ws.cell(row=14, column=1, value="Alimentos y bebidas no alcohólicas")
+    for j, (anio, mes) in enumerate(periodos_idx, start=2):
+        p = f"{anio:04d}-{mes:02d}"
+        if celda_corrupta_indice is not None and celda_corrupta_indice[0] == p:
+            ws.cell(row=13, column=j, value=celda_corrupta_indice[1])
+        else:
+            ws.cell(row=13, column=j, value=_fmt_coma(idx_general[p]))
+        ws.cell(row=14, column=j, value=_fmt_coma(idx_alimentos[p]))
+
+    # Bloque 2: Porcentaje desplazado 11 columnas (Feb 2005..Dic 2024)
+    periodos_pct = [(2005, m) for m in range(2, 13)] + [
+        (anio, mes) for anio in range(2006, 2025) for mes in range(1, 13)
+    ]
+    ws["A28"] = "Unidad: Porcentaje"
+    ws.cell(row=29, column=1, value="Serie")
+    for j, (anio, mes) in enumerate(periodos_pct, start=2):
+        ws.cell(row=29, column=j, value=f"{MESES_BCE[mes - 1]} {anio}")
+
+    # Sub-bloque 2.1: Variacion Mensual
+    ws["A30"] = "Variación Mensual del Índice de Precios al Consumidor"
+    ws["A31"] = "Índice General - IPC"
+    ws["A32"] = "Alimentos y bebidas no alcohólicas"
+    # Sub-bloque 2.2: Variacion Anual
+    ws["A45"] = "Variación Anual del Índice de Precios al Consumidor"
+    ws["A46"] = "Índice General - IPC"
+    ws["A47"] = "Alimentos y bebidas no alcohólicas"
+    # Sub-bloque 2.3: Variacion Acumulada (ignorado, con celdas vacias en 2005)
+    ws["A60"] = "Variación Acumulada del Índice de Precios al Consumidor"
+    ws["A61"] = "Índice General - IPC"
+    ws["A62"] = "Alimentos y bebidas no alcohólicas"
+
+    for j, (anio, mes) in enumerate(periodos_pct, start=2):
+        p = f"{anio:04d}-{mes:02d}"
+        if anio == 2005:
+            # 2005 vacio en anual y acumulada (como en el Excel real)
+            ws.cell(row=31, column=j, value="0,15")
+            ws.cell(row=32, column=j, value="0,20")
+            continue
+        p_m1 = se._periodo_anterior(p, meses=1)
+        p_m12 = se._periodo_anterior(p, meses=12)
+        if p in idx_general and p_m1 in idx_general:
+            vm_g = (idx_general[p] / idx_general[p_m1] - 1.0) * 100.0
+            vm_a = (idx_alimentos[p] / idx_alimentos[p_m1] - 1.0) * 100.0
+            if perturbar_var_mensual is not None and perturbar_var_mensual[0] == p:
+                vm_g += perturbar_var_mensual[1]
+            col_destino = j + 1 if desalinear_var_mensual and j < len(periodos_pct) + 1 else j
+            ws.cell(row=31, column=col_destino, value=_fmt_coma(vm_g))
+            ws.cell(row=32, column=col_destino, value=_fmt_coma(vm_a))
+        if p in idx_general and p_m12 in idx_general:
+            va_g = (idx_general[p] / idx_general[p_m12] - 1.0) * 100.0
+            va_a = (idx_alimentos[p] / idx_alimentos[p_m12] - 1.0) * 100.0
+            ws.cell(row=46, column=j, value=_fmt_coma(va_g))
+            ws.cell(row=47, column=j, value=_fmt_coma(va_a))
+        # Acumulada presente para verificar que el parser la ignora limpiamente
+        ws.cell(row=61, column=j, value="1,23")
+        ws.cell(row=62, column=j, value="2,34")
+
+    wb.save(ruta)
+    wb.close()
+    return ruta
+
+
+def crear_excel_reess_sintetico(
+    ruta: Path,
+    *,
+    escala: float = 1.0,
+    omitir_hoja: str | None = None,
+    mutador: Callable[[openpyxl.Workbook], None] | None = None,
+) -> Path:
+    """Genera un libro REESS sintético de 8 hojas con nombres canónicos de 24 provincias."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+
+    # Incluye 2009 y 2025 fuera de ventana para verificar acotamiento estricto 2010-2024
+    periodos_all = [
+        (anio, mes) for anio in range(2009, 2026) for mes in range(1, 13)
+    ]
+    etiquetas_fecha = [
+        f"{MESES_REESS[mes - 1]}-{anio % 100:02d}" for anio, mes in periodos_all
+    ]
+
+    # Construir series consistentes por periodo
+    priv_prov: dict[str, list[int]] = {}
+    pub_prov: dict[str, list[int]] = {}
+    znd_priv: list[int | None] = []
+    z0_priv: list[int] = []
+    dom_nac: list[int] = []
+    ssc_nac: list[int] = []
+    priv_nac: list[int] = []
+    pub_nac: list[int] = []
+    tot_nac: list[int] = []
+    jov_sin_ssc_nac: list[int] = []
+    jov_ssc_nac: list[int] = []
+    sal_priv: list[float] = []
+    sal_pub: list[float] = []
+    sal_dom: list[float] = []
+    masa_priv: list[float] = []
+    masa_pub: list[float] = []
+    masa_dom: list[float] = []
+    masa_tot: list[float] = []
+    sal_tot: list[float] = []
+
+    for cod, _, _ in PROVINCIAS_CANONICAS_24:
+        priv_prov[cod] = []
+        pub_prov[cod] = []
+
+    for idx_t, (anio, mes) in enumerate(periodos_all):
+        suma_pr = 0
+        suma_pu = 0
+        for p_idx, (cod, _, _) in enumerate(PROVINCIAS_CANONICAS_24):
+            # Escala pequena por defecto (max ~2,000 empleados/provincia) para respetar razon <= 1
+            base_pr = max(10, int(round((120 + p_idx * 15 + (idx_t % 12)) * escala)))
+            base_pu = max(5, int(round((40 + p_idx * 5) * escala)))
+            priv_prov[cod].append(base_pr)
+            pub_prov[cod].append(base_pu)
+            suma_pr += base_pr
+            suma_pu += base_pu
+
+        znd_val: int | None = None if anio >= 2023 else max(1, int(round(3 * escala)))
+        z0_val = max(1, int(round(2 * escala)))
+        znd_priv.append(znd_val)
+        z0_priv.append(z0_val)
+
+        p_nac = suma_pr + (znd_val or 0) + z0_val
+        u_nac = suma_pu
+        d_nac = max(5, int(round(35 * escala)))
+        # Salto administrativo SSC en 2010-06
+        ssc_base = 80 if (anio < 2010 or (anio == 2010 and mes < 6)) else 220
+        s_nac = max(5, int(round(ssc_base * escala)))
+        t_nac = p_nac + u_nac + d_nac + s_nac
+        sin_ssc = p_nac + u_nac + d_nac
+
+        priv_nac.append(p_nac)
+        pub_nac.append(u_nac)
+        dom_nac.append(d_nac)
+        ssc_nac.append(s_nac)
+        tot_nac.append(t_nac)
+
+        j_sin = max(2, int(round(sin_ssc * 0.315)))
+        j_ssc = max(1, int(round(s_nac * 0.12)))
+        jov_sin_ssc_nac.append(j_sin)
+        jov_ssc_nac.append(j_ssc)
+
+        sp = 500.0 + (anio - 2009) * 10.0
+        su = 720.0 + (anio - 2009) * 12.0
+        sd = 360.0 + (anio - 2009) * 6.0
+        mp = sp * p_nac
+        mu = su * u_nac
+        md = sd * d_nac
+        mt = mp + mu + md
+        sal_priv.append(sp)
+        sal_pub.append(su)
+        sal_dom.append(sd)
+        masa_priv.append(mp)
+        masa_pub.append(mu)
+        masa_dom.append(md)
+        masa_tot.append(mt)
+        sal_tot.append(mt / float(sin_ssc))
+
+    def _escribir_hoja_nacional(
+        nombre: str,
+        filas: list[tuple[str, list[object] | None]],
+    ) -> None:
+        if omitir_hoja == nombre:
+            return
+        ws = wb.create_sheet(title=nombre)
+        ws["B2"] = f"Cuadro {nombre}"
+        ws["B6"] = "Categoria"
+        for j, lbl in enumerate(etiquetas_fecha, start=3):
+            ws.cell(row=6, column=j, value=lbl)
+        row_cur = 7
+        for label, vals in filas:
+            ws.cell(row=row_cur, column=2, value=label)
+            if vals is not None:
+                for j, v in enumerate(vals, start=3):
+                    ws.cell(row=row_cur, column=j, value=v)
+            row_cur += 1
+        # Fila separadora completamente vacia antes de Fuente:/Notas:
+        row_cur += 1
+        ws.cell(row=row_cur, column=2, value="Fuente: REESS - INEC")
+        ws.cell(row=row_cur + 1, column=2, value="Notas:")
+
+    semi_vals = [
+        None if (anio < 2015 or (anio == 2015 and mes <= 9)) else 15
+        for anio, mes in periodos_all
+    ]
+    vol_vals = [25 for _ in periodos_all]
+    afiliados_tot = [
+        t + (s or 0) + v for t, s, v in zip(tot_nac, semi_vals, vol_vals)
+    ]
+
+    _escribir_hoja_nacional(
+        "1_1_5",
+        [
+            ("1_Privado", priv_nac),
+            ("2_Público", pub_nac),
+            ("3_Empleo doméstico", dom_nac),
+            ("4_Seguro Social Campesino", ssc_nac),
+            ("Total Empleo registrado", tot_nac),
+            ("5_Semi contribuyente", semi_vals),
+            ("6_Voluntarios", vol_vals),
+            ("Total afiliados IESS", afiliados_tot),
+        ],
+    )
+
+    jov_tot = [a + b for a, b in zip(jov_sin_ssc_nac, jov_ssc_nac)]
+    resto_203 = [t - j for t, j in zip(tot_nac, jov_tot)]
+    resto_243 = [s - j for s, j in zip(ssc_nac, jov_ssc_nac)]
+
+    _escribir_hoja_nacional(
+        "2_0_3",
+        [
+            ("0_Menor a 15 años", None),
+            ("1_Entre 15 y 17 años", [1 for _ in periodos_all]),
+            ("2_Entre 18 y 29 años", jov_tot),
+            ("3_Entre 30 y 44 años", resto_203),
+            ("4_Entre 45 y 64 años", [0 for _ in periodos_all]),
+            ("5_65 años y más", [0 for _ in periodos_all]),
+            ("Total Empleo registrado", tot_nac),
+        ],
+    )
+
+    _escribir_hoja_nacional(
+        "2_4_3",
+        [
+            ("0_Menor a 15 años", None),
+            ("1_Entre 15 y 17 años", [1 for _ in periodos_all]),
+            ("2_Entre 18 y 29 años", jov_ssc_nac),
+            ("3_Entre 30 y 44 años", resto_243),
+            ("4_Entre 45 y 64 años", [0 for _ in periodos_all]),
+            ("5_65 años y más", [0 for _ in periodos_all]),
+            ("Total Empleo registrado", ssc_nac),
+        ],
+    )
+
+    sub_priv_sal = [
+        (mp + md) / float(p + d)
+        for mp, md, p, d in zip(masa_priv, masa_dom, priv_nac, dom_nac)
+    ]
+    _escribir_hoja_nacional(
+        "4_2_3",
+        [
+            ("1_Privado", sal_priv),
+            ("2_Público", sal_pub),
+            ("3_Empleo doméstico", sal_dom),
+            ("4_Seguro Social Campesino", None),
+            ("4_Subtotal_Privado(1+3)", sub_priv_sal),
+            ("5_Semi contribuyente", None),
+            ("6_Voluntarios", None),
+            ("Total sueldo corriente medio", sal_tot),
+        ],
+    )
+
+    _escribir_hoja_nacional(
+        "5_1_3",
+        [
+            ("1_Privado", masa_priv),
+            ("2_Público", masa_pub),
+            ("3_Empleo doméstico", masa_dom),
+            ("4_Seguro Social Campesino", None),
+            ("5_Semi contribuyente", None),
+            ("6_Voluntarios", None),
+            ("Total masa salarial", masa_tot),
+        ],
+    )
+
+    def _escribir_hoja_provincial(nombre: str, modo: str) -> None:
+        if omitir_hoja == nombre:
+            return
+        ws = wb.create_sheet(title=nombre)
+        ws["B2"] = f"Cuadro {nombre}"
+        ws["B6"] = "Provincia"
+        ws.merge_cells("B6:C6")
+        for j, lbl in enumerate(etiquetas_fecha, start=4):
+            ws.cell(row=6, column=j, value=lbl)
+        row_cur = 7
+        for cod, _, etiqueta in PROVINCIAS_CANONICAS_24:
+            ws.cell(row=row_cur, column=2, value=cod)
+            ws.cell(row=row_cur, column=3, value=etiqueta)
+            if modo == "total":
+                vals = [a + b for a, b in zip(priv_prov[cod], pub_prov[cod])]
+            elif modo == "priv":
+                vals = priv_prov[cod]
+            else:
+                vals = pub_prov[cod]
+            for j, v in enumerate(vals, start=4):
+                ws.cell(row=row_cur, column=j, value=v)
+            row_cur += 1
+
+        # Fila 90 (Zonas no delimitadas): col B + col C
+        ws.cell(row=row_cur, column=2, value="90")
+        ws.cell(row=row_cur, column=3, value="Zonas no delimitadas")
+        if modo in ("total", "priv"):
+            for j, v in enumerate(znd_priv, start=4):
+                if v is not None:
+                    ws.cell(row=row_cur, column=j, value=v)
+        row_cur += 1
+
+        # Filas residuales y totales: col B solamente (col C = None bajo merge B:C)
+        def _add_merged_row(label: str, vals: list[object] | None) -> None:
+            nonlocal row_cur
+            ws.cell(row=row_cur, column=2, value=label)
+            ws.merge_cells(start_row=row_cur, start_column=2, end_row=row_cur, end_column=3)
+            if vals is not None:
+                for j, v in enumerate(vals, start=4):
+                    if v is not None:
+                        ws.cell(row=row_cur, column=j, value=v)
+            row_cur += 1
+
+        if modo == "total":
+            _add_merged_row("Z0_Nocla_ubicacion", z0_priv)
+            _add_merged_row("Z1_Doméstico", dom_nac)
+            _add_merged_row("Z2_Campesino", ssc_nac)
+            _add_merged_row("Total Empleo registrado", tot_nac)
+            _add_merged_row("Z3_Semicontribuyente", semi_vals)
+            _add_merged_row("Z4_Voluntario", vol_vals)
+            _add_merged_row("Total afiliados IESS", afiliados_tot)
+        elif modo == "priv":
+            _add_merged_row("Z0_Nocla_ubicacion", z0_priv)
+            _add_merged_row("Z1_Doméstico", None)
+            _add_merged_row("Z2_Campesino", None)
+            _add_merged_row("Z3_Semicontribuyente", None)
+            _add_merged_row("Z4_Voluntario", None)
+            _add_merged_row("Total Empleo registrado", priv_nac)
+        else:
+            _add_merged_row("Z0_Nocla_ubicacion", None)
+            _add_merged_row("Z1_Doméstico", None)
+            _add_merged_row("Z2_Campesino", None)
+            _add_merged_row("Z3_Semicontribuyente", None)
+            _add_merged_row("Z4_Voluntario", None)
+            _add_merged_row("Total Empleo registrado", pub_nac)
+
+        # Separador vacio + Fuente / Notas
+        row_cur += 1
+        ws.cell(row=row_cur, column=2, value="Fuente: REESS - INEC")
+        ws.cell(row=row_cur + 1, column=2, value="Notas:")
+
+    _escribir_hoja_provincial("1_1_8", "total")
+    _escribir_hoja_provincial("2_1_4", "priv")
+    _escribir_hoja_provincial("2_2_4", "pub")
+
+    if mutador is not None:
+        mutador(wb)
+
+    wb.save(ruta)
+    wb.close()
+    return ruta
+
+
+def _crear_parquets_fase6a_sinteticos(
+    directorio: Path,
+    *,
+    descuadrar_pob_continental: bool = False,
+) -> tuple[Path, Path]:
+    """Construye los dos Parquet sintéticos de Fase 6A con cardinalidad exacta (221x26 y 218x180)."""
+    directorio.mkdir(parents=True, exist_ok=True)
+
+    # Distribuir 221 cantones: 3 en Galapagos ('20'), 218 repartidos en las 23 continentales
+    cantones: list[tuple[str, str, str, str, str, str, str, bool]] = []
+    # 218 = 23 * 9 + 11 => primeras 11 continentales tienen 10 cantones, restantes 12 tienen 9
+    cont_provs = [p for p in PROVINCIAS_CANONICAS_24 if p[0] != DPA_PROVIN_GALAPAGOS]
+    for idx_p, (dpa_p, prov_norm, prov_etq) in enumerate(cont_provs):
+        n_c = 10 if idx_p < 11 else 9
+        for c in range(1, n_c + 1):
+            dpa_c = f"{dpa_p}{c:02d}"
+            cantones.append(
+                (dpa_p, dpa_c, dpa_c, prov_norm, f"CANTON {dpa_c}", prov_etq, f"Cantón {dpa_c}", False)
+            )
+    # 3 cantones en Galapagos
+    for c in range(1, 4):
+        dpa_c = f"20{c:02d}"
+        cantones.append(
+            ("20", dpa_c, dpa_c, "GALAPAGOS", f"CANTON {dpa_c}", "Galápagos", f"Cantón {dpa_c}", True)
+        )
+
+    assert len(cantones) == 221
+
+    filas_pob: list[dict[str, object]] = []
+    pob_lookup: dict[tuple[str, int], int] = {}
+    for anio in range(ANIO_INICIO_POBLACION, ANIO_FIN_POBLACION + 1):
+        serie = "estimacion" if anio <= ANIO_FIN_ESTIMACION else "proyeccion"
+        for dpa_p, dpa_c, dpa_shp, prov, cant, prov_e, cant_e, es_gal in cantones:
+            pob = 10_000 + (anio - 2010) * 100 + int(dpa_p) * 50
+            pob_lookup[(dpa_c, anio)] = pob
+            filas_pob.append(
+                {
+                    "dpa_provin": dpa_p,
+                    "dpa_canton": dpa_c,
+                    "dpa_canton_shp": dpa_shp,
+                    "provincia": prov,
+                    "canton": cant,
+                    "provincia_etiqueta": prov_e,
+                    "canton_etiqueta": cant_e,
+                    "anio": anio,
+                    "poblacion": pob,
+                    "tipo_serie_poblacion": serie,
+                    "es_galapagos": es_gal,
+                }
+            )
+
+    df_pob = pd.DataFrame(filas_pob)
+    ruta_pob = directorio / ARCHIVO_POBLACION
+    df_pob.to_parquet(ruta_pob, engine="pyarrow", compression="snappy", index=False)
+
+    filas_tasas: list[dict[str, object]] = []
+    cantones_cont = [c for c in cantones if not c[7]]
+    for anio in range(2010, 2025):
+        serie = "estimacion" if anio <= ANIO_FIN_ESTIMACION else "proyeccion"
+        ventana = "plan_2010_2023" if anio <= ANIO_FIN_VENTANA_PLAN else "extension_2024"
+        for mes in range(1, 13):
+            periodo = f"{anio:04d}-{mes:02d}"
+            for idx_c, (dpa_p, dpa_c, dpa_shp, prov, cant, prov_e, cant_e, _) in enumerate(cantones_cont):
+                pob = pob_lookup[(dpa_c, anio)]
+                if descuadrar_pob_continental and anio == 2015 and mes == 1 and idx_c == 0:
+                    pob += 77
+                homi = 1 if (idx_c + mes) % 10 == 0 else 0
+                filas_tasas.append(
+                    {
+                        "dpa_provin": dpa_p,
+                        "dpa_canton": dpa_c,
+                        "dpa_canton_shp": dpa_shp,
+                        "provincia": prov,
+                        "canton": cant,
+                        "provincia_etiqueta": prov_e,
+                        "canton_etiqueta": cant_e,
+                        "anio": anio,
+                        "mes": mes,
+                        "periodo": periodo,
+                        "homicidios": homi,
+                        "poblacion": pob,
+                        "tasa_mensual_no_anualizada_100k": (homi / float(pob)) * 100_000.0,
+                        "tipo_serie_poblacion": serie,
+                        "ventana_tesis": ventana,
+                    }
+                )
+
+    df_tasas = pd.DataFrame(filas_tasas)
+    ruta_tasas = directorio / ARCHIVO_TASAS_MENSUAL
+    df_tasas.to_parquet(ruta_tasas, engine="pyarrow", compression="snappy", index=False)
+    return ruta_pob, ruta_tasas
+
+
+@pytest.fixture
+def insumos_sinteticos(tmp_path: Path) -> dict[str, Path]:
+    """Crea un conjunto completo de insumos sinteticos validos en `tmp_path`."""
+    raw_dir = tmp_path / "raw"
+    p6a_in = tmp_path / "fase6a_in"
+    out_dir = tmp_path / "out"
+    rep_path = tmp_path / "reports" / "verificacion_series_exogenas.md"
+
+    ipc_path = crear_excel_bce_sintetico(raw_dir / se.NOMBRE_EXCEL_IPC)
+    reess_path = crear_excel_reess_sintetico(raw_dir / se.NOMBRE_EXCEL_REESS)
+    pob_path, tasas_path = _crear_parquets_fase6a_sinteticos(p6a_in)
+
+    return {
+        "ipc": ipc_path,
+        "reess": reess_path,
+        "pob": pob_path,
+        "tasas": tasas_path,
+        "out": out_dir,
+        "report": rep_path,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 16 escenarios unitarios
+# ---------------------------------------------------------------------------
+
+
+def test_01_corrida_sintetica_valida_esquemas_y_escalas(insumos_sinteticos: dict[str, Path]) -> None:
+    res = se.ejecutar_pipeline(
+        excel_ipc_path=insumos_sinteticos["ipc"],
+        excel_reess_path=insumos_sinteticos["reess"],
+        poblacion_path=insumos_sinteticos["pob"],
+        tasas_mensual_path=insumos_sinteticos["tasas"],
+        output_dir=insumos_sinteticos["out"],
+        report_path=insumos_sinteticos["report"],
+        escribir=True,
+    )
+
+    df_nac = res.df_nacional
+    df_prov = res.df_provincial
+
+    assert df_nac.shape == (180, 30)
+    assert df_prov.shape == (4_140, 16)
+    assert tuple(df_nac.columns) == se.COLUMNAS_PANEL_NACIONAL
+    assert tuple(df_prov.columns) == se.COLUMNAS_PANEL_PROVINCIAL
+
+    for col, dtype_esp in se.DTYPES_PANEL_NACIONAL.items():
+        assert str(df_nac[col].dtype) == dtype_esp
+    for col, dtype_esp in se.DTYPES_PANEL_PROVINCIAL.items():
+        assert str(df_prov[col].dtype) == dtype_esp
+
+    # Tasas, participaciones 0-100, razones 0-1 y alerta 2010
+    assert "tasa_mensual_no_anualizada_100k" in df_nac.columns
+    assert "tasa_mensual_no_anualizada_100k" in df_prov.columns
+    assert ((df_nac["participacion_empleo_joven_sin_ssc_pct"] > 0) & (df_nac["participacion_empleo_joven_sin_ssc_pct"] <= 100)).all()
+    assert ((df_prov["participacion_empleo_privado_pct"] > 0) & (df_prov["participacion_empleo_privado_pct"] <= 100)).all()
+    assert ((df_nac["razon_empleo_formal_sin_ssc_poblacion_nac"] > 0) & (df_nac["razon_empleo_formal_sin_ssc_poblacion_nac"] <= 1.0)).all()
+    assert ((df_prov["razon_empleo_formal_priv_pub_poblacion"] > 0) & (df_prov["razon_empleo_formal_priv_pub_poblacion"] <= 1.0)).all()
+    assert int(df_nac["alerta_quiebre_ssc_2010"].sum()) == 12
+    assert bool(df_nac.loc[df_nac["anio"] == 2010, "alerta_quiebre_ssc_2010"].all())
+    assert not bool(df_nac.loc[df_nac["anio"] > 2010, "alerta_quiebre_ssc_2010"].any())
+
+    # Exclusiones: 5_Semi contribuyente / 6_Voluntarios ausentes en nacional, Galapagos '20' ausente en provincial, 4_1_1 no leida
+    assert "20" not in set(df_prov["dpa_provin"])
+    assert "4_1_1" not in se.HOJAS_REESS_REQUERIDAS
+    assert (df_nac["empleo_privado"] + df_nac["empleo_publico"] + df_nac["empleo_domestico"] + df_nac["empleo_ssc"] == df_nac["empleo_registrado_total"]).all()
+    # Verificar que variaciones negativas de deflacion (mes == 7) fueron preservadas
+    assert (df_nac.loc[df_nac["mes"] == 7, "ipc_general_var_mensual_pct"] < 0).all()
+
+
+@pytest.mark.parametrize("valor_malo", ["abc", "1.234,56", None, True, 0.0, -5.0])
+def test_02_decimales_bce_corruptos_y_negativos_en_indice(
+    insumos_sinteticos: dict[str, Path],
+    tmp_path: Path,
+    valor_malo: object,
+) -> None:
+    ipc_malo = crear_excel_bce_sintetico(
+        tmp_path / "bce_corrupto.xlsx",
+        celda_corrupta_indice=("2012-03", valor_malo),
+    )
+    with pytest.raises(ValueError, match="BCE"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_malo,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_03_falta_mes_rezago_2009_bce(insumos_sinteticos: dict[str, Path], tmp_path: Path) -> None:
+    ipc_sin_2009 = crear_excel_bce_sintetico(
+        tmp_path / "bce_sin_2009.xlsx",
+        omitir_periodo_indice="2009-06",
+    )
+    with pytest.raises(ValueError, match="2009-06|Faltan"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_sin_2009,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_04_cambio_base_unidad_del_cuadro_bce(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    ipc_otra_base = crear_excel_bce_sintetico(
+        tmp_path / "bce_otra_base.xlsx",
+        base_texto="Unidad del cuadro: Índice, año 2014=100; variación anual, mensual y acumulada",
+    )
+    with pytest.raises(ValueError, match="Base oficial IPC"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_otra_base,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_05_discrepancia_variacion_bce_y_desalineacion(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    ipc_diff = crear_excel_bce_sintetico(
+        tmp_path / "bce_diff.xlsx",
+        perturbar_var_mensual=("2018-04", 0.005),
+    )
+    with pytest.raises(ValueError, match="Discrepancia BCE VAR_MENSUAL"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_diff,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    ipc_desal = crear_excel_bce_sintetico(
+        tmp_path / "bce_desal.xlsx",
+        desalinear_var_mensual=True,
+    )
+    with pytest.raises(ValueError, match="Discrepancia BCE|BCE"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_desal,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_06_hoja_reess_faltante_o_categoria_desconocida_1_1_5(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    reess_sin_hoja = crear_excel_reess_sintetico(
+        tmp_path / "reess_sin_243.xlsx", omitir_hoja="2_4_3"
+    )
+    with pytest.raises(ValueError, match="2_4_3"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_sin_hoja,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    def _agregar_cat(wb: openpyxl.Workbook) -> None:
+        ws = wb["1_1_5"]
+        ws.insert_rows(15)
+        ws.cell(row=15, column=2, value="7_Categoria_Nueva_Inesperada")
+        ws.cell(row=15, column=15, value=123)
+
+    reess_cat = crear_excel_reess_sintetico(
+        tmp_path / "reess_cat_extra.xlsx", mutador=_agregar_cat
+    )
+    with pytest.raises(ValueError, match="vocabulario cerrado"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_cat,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_07_descuadre_sectorial_1_1_5(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    def _romper_115(wb: openpyxl.Workbook) -> None:
+        ws = wb["1_1_5"]
+        ws.cell(row=11, column=15, value=int(ws.cell(row=11, column=15).value) + 5)
+
+    reess_malo = crear_excel_reess_sintetico(tmp_path / "reess_115.xlsx", mutador=_romper_115)
+    with pytest.raises(ValueError, match="REESS 1_1_5"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_malo,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_08_descuadre_2_0_3_o_2_4_3(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    def _romper_203(wb: openpyxl.Workbook) -> None:
+        ws = wb["2_0_3"]
+        ws.cell(row=13, column=15, value=int(ws.cell(row=13, column=15).value) + 1)
+
+    reess_203 = crear_excel_reess_sintetico(tmp_path / "reess_203.xlsx", mutador=_romper_203)
+    with pytest.raises(ValueError, match="REESS 2_0_3"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_203,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    def _romper_243(wb: openpyxl.Workbook) -> None:
+        ws = wb["2_4_3"]
+        ws.cell(row=13, column=15, value=int(ws.cell(row=13, column=15).value) + 1)
+
+    reess_243 = crear_excel_reess_sintetico(tmp_path / "reess_243.xlsx", mutador=_romper_243)
+    with pytest.raises(ValueError, match="REESS 2_4_3"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_243,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_09_descuadre_masa_salarial_o_identidad_salarial(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    def _romper_masa(wb: openpyxl.Workbook) -> None:
+        ws = wb["5_1_3"]
+        ws.cell(row=13, column=15, value=float(ws.cell(row=13, column=15).value) * 1.001)
+
+    reess_masa = crear_excel_reess_sintetico(tmp_path / "reess_513.xlsx", mutador=_romper_masa)
+    with pytest.raises(ValueError, match="REESS 5_1_3"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_masa,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    def _romper_salario(wb: openpyxl.Workbook) -> None:
+        ws = wb["4_2_3"]
+        ws.cell(row=14, column=15, value=float(ws.cell(row=14, column=15).value) + 0.05)
+
+    reess_sal = crear_excel_reess_sintetico(tmp_path / "reess_423.xlsx", mutador=_romper_salario)
+    with pytest.raises(ValueError, match="REESS 4_2_3 vs 5_1_3"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_sal,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_10_descuadre_provincial_y_conciliacion_nacional(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    def _romper_118(wb: openpyxl.Workbook) -> None:
+        ws = wb["1_1_8"]
+        ws.cell(row=7, column=16, value=int(ws.cell(row=7, column=16).value) + 3)
+
+    reess_118 = crear_excel_reess_sintetico(tmp_path / "reess_118.xlsx", mutador=_romper_118)
+    with pytest.raises(ValueError, match="REESS provincial"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_118,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    def _romper_conciliacion(wb: openpyxl.Workbook) -> None:
+        # Incrementa 1_1_8 y 2_1_4 por igual (mantiene 1_1_8 == 2_1_4 + 2_2_4) pero descuadra contra 1_1_5
+        for h in ("1_1_8", "2_1_4"):
+            ws = wb[h]
+            ws.cell(row=7, column=16, value=int(ws.cell(row=7, column=16).value) + 4)
+
+    reess_conc = crear_excel_reess_sintetico(
+        tmp_path / "reess_conc.xlsx", mutador=_romper_conciliacion
+    )
+    with pytest.raises(ValueError, match="Conciliacion"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_conc,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_11_provincia_faltante_dpa_invalido_o_nombre_discrepante(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    def _dpa_invalido(wb: openpyxl.Workbook) -> None:
+        wb["1_1_8"].cell(row=7, column=2, value="99")
+
+    reess_dpa = crear_excel_reess_sintetico(tmp_path / "reess_dpa.xlsx", mutador=_dpa_invalido)
+    with pytest.raises(ValueError, match="codigo DPA provincial invalido|faltan provincias"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_dpa,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+    def _nombre_discrepante(wb: openpyxl.Workbook) -> None:
+        wb["1_1_8"].cell(row=7, column=3, value="Provincia Inventada")
+
+    reess_nom = crear_excel_reess_sintetico(
+        tmp_path / "reess_nom.xlsx", mutador=_nombre_discrepante
+    )
+    with pytest.raises(ValueError, match="discrepancia nominal"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=reess_nom,
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_12_inconsistencia_poblacion_continental_entre_parquets(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    pob_bad, tasas_bad = _crear_parquets_fase6a_sinteticos(
+        tmp_path / "p6a_bad", descuadrar_pob_continental=True
+    )
+    with pytest.raises(ValueError, match="Descuadre de poblacion"):
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=pob_bad,
+            tasas_mensual_path=tasas_bad,
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=False,
+        )
+
+
+def test_13_no_sobrescritura_salidas_previas_si_falla_validacion(
+    insumos_sinteticos: dict[str, Path], tmp_path: Path
+) -> None:
+    se.ejecutar_pipeline(
+        excel_ipc_path=insumos_sinteticos["ipc"],
+        excel_reess_path=insumos_sinteticos["reess"],
+        poblacion_path=insumos_sinteticos["pob"],
+        tasas_mensual_path=insumos_sinteticos["tasas"],
+        output_dir=insumos_sinteticos["out"],
+        report_path=insumos_sinteticos["report"],
+        escribir=True,
+    )
+    nac_path = insumos_sinteticos["out"] / se.ARCHIVO_PANEL_NACIONAL
+    prov_path = insumos_sinteticos["out"] / se.ARCHIVO_PANEL_PROVINCIAL
+    rep_path = insumos_sinteticos["report"]
+
+    bytes_previos = {
+        p: p.read_bytes() for p in (nac_path, prov_path, rep_path)
+    }
+
+    ipc_malo = crear_excel_bce_sintetico(
+        tmp_path / "bce_falla.xlsx", perturbar_var_mensual=("2020-02", 0.5)
+    )
+    with pytest.raises(ValueError):
+        se.ejecutar_pipeline(
+            excel_ipc_path=ipc_malo,
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=True,
+        )
+
+    for p, contenido in bytes_previos.items():
+        assert p.read_bytes() == contenido
+
+
+def test_14_limpieza_temporales_ante_permission_error(
+    insumos_sinteticos: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fallar_replace(src: object, dst: object) -> None:
+        raise PermissionError("archivo bloqueado simulado")
+
+    monkeypatch.setattr(se.os, "replace", _fallar_replace)
+
+    with pytest.raises(PermissionError) as excinfo:
+        se.ejecutar_pipeline(
+            excel_ipc_path=insumos_sinteticos["ipc"],
+            excel_reess_path=insumos_sinteticos["reess"],
+            poblacion_path=insumos_sinteticos["pob"],
+            tasas_mensual_path=insumos_sinteticos["tasas"],
+            output_dir=insumos_sinteticos["out"],
+            report_path=insumos_sinteticos["report"],
+            escribir=True,
+        )
+
+    assert se.ARCHIVO_PANEL_NACIONAL in str(excinfo.value)
+    assert list(insumos_sinteticos["out"].glob("*.tmp.*")) == []
+    assert list(insumos_sinteticos["report"].parent.glob("*.tmp.*")) == []
+
+
+def test_15_determinismo_e_idempotencia_cli(insumos_sinteticos: dict[str, Path]) -> None:
+    argv = [
+        "--excel-ipc-path",
+        str(insumos_sinteticos["ipc"]),
+        "--excel-reess-path",
+        str(insumos_sinteticos["reess"]),
+        "--poblacion-path",
+        str(insumos_sinteticos["pob"]),
+        "--tasas-mensual-path",
+        str(insumos_sinteticos["tasas"]),
+        "--output-dir",
+        str(insumos_sinteticos["out"]),
+        "--report-path",
+        str(insumos_sinteticos["report"]),
+    ]
+
+    assert se.main(argv) == 0
+    nac_1 = pd.read_parquet(insumos_sinteticos["out"] / se.ARCHIVO_PANEL_NACIONAL)
+    prov_1 = pd.read_parquet(insumos_sinteticos["out"] / se.ARCHIVO_PANEL_PROVINCIAL)
+    rep_1 = insumos_sinteticos["report"].read_bytes()
+
+    assert se.main(argv) == 0
+    nac_2 = pd.read_parquet(insumos_sinteticos["out"] / se.ARCHIVO_PANEL_NACIONAL)
+    prov_2 = pd.read_parquet(insumos_sinteticos["out"] / se.ARCHIVO_PANEL_PROVINCIAL)
+    rep_2 = insumos_sinteticos["report"].read_bytes()
+
+    pd.testing.assert_frame_equal(nac_1, nac_2)
+    pd.testing.assert_frame_equal(prov_1, prov_2)
+    assert rep_1 == rep_2
+
+    texto_rep = rep_1.decode("utf-8")
+    assert "<externo>/" in texto_rep
+    assert str(insumos_sinteticos["out"]).replace("\\", "/") not in texto_rep
+    assert "Fecha UTC" not in texto_rep
+
+
+def test_16_manejo_errores_cli(
+    insumos_sinteticos: dict[str, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # 1. Archivo faltante
+    rc_missing = se.main(
+        [
+            "--excel-ipc-path",
+            str(tmp_path / "inexistente.xlsx"),
+            "--excel-reess-path",
+            str(insumos_sinteticos["reess"]),
+            "--poblacion-path",
+            str(insumos_sinteticos["pob"]),
+            "--tasas-mensual-path",
+            str(insumos_sinteticos["tasas"]),
+            "--output-dir",
+            str(insumos_sinteticos["out"]),
+            "--report-path",
+            str(insumos_sinteticos["report"]),
+        ]
+    )
+    assert rc_missing == 1
+    err_missing = capsys.readouterr().err
+    assert "[ERROR] series_exogenas:" in err_missing
+    err_missing.encode("ascii")
+
+    # 2. Excel corrupto (ZIP invalido)
+    corrupto = tmp_path / "corrupto.xlsx"
+    corrupto.write_bytes(b"esto no es un archivo xlsx valido")
+    rc_bad = se.main(
+        [
+            "--excel-ipc-path",
+            str(corrupto),
+            "--excel-reess-path",
+            str(insumos_sinteticos["reess"]),
+            "--poblacion-path",
+            str(insumos_sinteticos["pob"]),
+            "--tasas-mensual-path",
+            str(insumos_sinteticos["tasas"]),
+            "--output-dir",
+            str(insumos_sinteticos["out"]),
+            "--report-path",
+            str(insumos_sinteticos["report"]),
+        ]
+    )
+    assert rc_bad == 1
+    err_bad = capsys.readouterr().err
+    assert "[ERROR] series_exogenas:" in err_bad
+    err_bad.encode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# Prueba de integracion solo lectura sobre insumos reales congelados
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def integracion_real(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
+    for ruta in (
+        se.DEFAULT_EXCEL_IPC_PATH,
+        se.DEFAULT_EXCEL_REESS_PATH,
+        se.DEFAULT_POBLACION_PATH,
+        se.DEFAULT_TASAS_MENSUAL_PATH,
+    ):
+        if not ruta.is_file():
+            pytest.skip(f"Insumo real no disponible: {ruta}")
+
+    out_dir = tmp_path_factory.mktemp("fase6a_real_out")
+    rep_path = tmp_path_factory.mktemp("fase6a_real_rep") / "verificacion_series_exogenas.md"
+
+    res1 = se.ejecutar_pipeline(output_dir=out_dir, report_path=rep_path, escribir=True)
+    sha1 = hashlib.sha256(rep_path.read_bytes()).hexdigest()
+
+    res2 = se.ejecutar_pipeline(output_dir=out_dir, report_path=rep_path, escribir=True)
+    sha2 = hashlib.sha256(rep_path.read_bytes()).hexdigest()
+
+    return {"res1": res1, "res2": res2, "sha1": sha1, "sha2": sha2, "out_dir": out_dir, "rep_path": rep_path}
+
+
+def test_integracion_insumos_reales_y_determinismo(integracion_real: dict[str, object]) -> None:
+    res1 = integracion_real["res1"]
+    res2 = integracion_real["res2"]
+    assert isinstance(res1, se.ResultadoSeriesExogenas)
+    assert isinstance(res2, se.ResultadoSeriesExogenas)
+
+    assert res1.df_nacional.shape == (180, 30)
+    assert res1.df_provincial.shape == (4_140, 16)
+    assert res1.validacion.total_homicidios == 38_565
+    assert int(res1.df_nacional["homicidios_continental"].sum()) == 38_565
+    assert int(res1.df_provincial["homicidios"].sum()) == 38_565
+    assert int(res1.df_nacional.isna().sum().sum()) == 0
+    assert int(res1.df_provincial.isna().sum().sum()) == 0
+    assert res1.validacion.max_diff_ipc_var_mensual_pp <= 1e-6
+    assert res1.validacion.max_diff_ipc_var_anual_pp <= 1e-6
+    assert res1.validacion.max_abs_diff_salario_usd <= 1e-6
+
+    # Estabilidad de participacion juvenil sin SSC entre 2010-03 y 2010-06 (< 0.1 pp)
+    mar_2010 = float(
+        res1.df_nacional.loc[
+            res1.df_nacional["periodo"] == "2010-03",
+            "participacion_empleo_joven_sin_ssc_pct",
+        ].iloc[0]
+    )
+    jun_2010 = float(
+        res1.df_nacional.loc[
+            res1.df_nacional["periodo"] == "2010-06",
+            "participacion_empleo_joven_sin_ssc_pct",
+        ].iloc[0]
+    )
+    assert abs(jun_2010 - mar_2010) < 0.1
+
+    # Igualdad SHA-256 byte a byte entre dos corridas consecutivas
+    assert integracion_real["sha1"] == integracion_real["sha2"]
+    pd.testing.assert_frame_equal(res1.df_nacional, res2.df_nacional)
+    pd.testing.assert_frame_equal(res1.df_provincial, res2.df_provincial)

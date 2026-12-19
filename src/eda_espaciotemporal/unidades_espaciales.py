@@ -592,8 +592,14 @@ def _a_ascii_seguro(texto: str) -> str:
 def _cargar_catalogo_dpa_shapefile(
     shp_path: Path,
 ) -> tuple[pd.DataFrame, gpd.GeoDataFrame]:
-    """Lee el shapefile oficial de cantones (`nxcantones.shp`), valida su estructura y CRS,
-    y construye el "catálogo maestro DPA" de los 221 cantones oficiales del Ecuador.
+    """Lee y revisa el archivo de mapa digital de cantones 
+    (shapefile, archivo principal nxcantones.shp) para armar la tabla oficial 
+    de la División Político-Administrativa (códigos y nombres de los 221 cantones del Ecuador).
+
+    Resume la conciliación entre geometría y catálogo (224 polígonos en el mapa frente a
+    221 cantones oficiales): aparta las 3 ex-Zonas No Delimitadas (`90`), repara `Ð -> N`
+    en nombres, aplica `PUENTE_LA_CONCORDIA` (`0808` -> `2302` conservando el código histórico)
+    y acumula todos los errores de validación en un único `ValueError`.
 
     ¿Qué resuelve esta función?
     1. Comprueba que el mapa esté en proyección métrica `EPSG:32717` (UTM 17S en metros).
@@ -609,34 +615,194 @@ def _cargar_catalogo_dpa_shapefile(
        un único `ValueError` completo (fail-fast = fallar rápido y claro).
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_cargar_catalogo_dpa_shapefile(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_cargar_catalogo_dpa_shapefile(...)`
+    # (El numeral `#` abre un comentario: la computadora lo ignora, es solo lectura.)
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `shp_path`: (`Path`, viene de `DEFAULT_SHP_PATH` o `--shp-path`) ruta a `nxcantones.shp`.
-    # - `gdf_raw`: (`GeoDataFrame`, `raw` = en crudo) tabla espacial leída directo con `gpd.read_file(shp_path)`
-    #   con sus 224 polígonos originales (218 continentales + 3 Galápagos + 3 ex-ZND código 90).
-    # - `cols_requeridas`: las 4 columnas DPA obligatorias del shapefile (`DPA_PROVIN`, `DPA_DESPRO`, `DPA_CANTON`, `DPA_DESCAN`).
-    # - `EPSG_SALIDA`: constante global `32717` definida arriba (UTM 17S en metros).
-    # - `DPA_PROVIN_ZND` / `DPA_PROVIN_GALAPAGOS`: constantes globales `"90"` y `"20"`.
-    # - `PUENTE_LA_CONCORDIA`: constante global que traduce `0808` (Esmeraldas) -> `2302` (Santo Domingo).
-    # - `NUM_CANTONES_TOTALES` / `CONTINENTALES` / `GALAPAGOS`: constantes globales `221` / `218` / `3`.
-    # - `mask_lc`: (`mask` = máscara booleana de `True`/`False`, `lc` = La Concordia) marca la fila `"0808"`.
-    # - `catalogo`: `DataFrame` limpio y ordenado de 221 filas (sin geometrías) con las columnas
-    #   `dpa_provin`, `dpa_canton`, `dpa_canton_shp`, `provincia`, `canton`, `es_galapagos`.
     #
-    # EJEMPLO DE EJECUCIÓN:
-    #   1. LO QUE ENTRA:
-    #      `shp_path = Path("data/raw/cartografia/nxcantones.shp")` (224 polígonos, `EPSG:32717`).
-    #   2. QUÉ HACE PASO A PASO:
-    #      - Verifica existencia, las 4 columnas DPA y que el CRS sea `EPSG:32717`.
-    #      - Recorre las 224 filas: aparta las 3 ex-ZND (`9001`, `9003`, `9004`) validando que existan en
-    #        `MAPEO_ZONAS_NO_DELIMITADAS_SHP`, y mete los otros 221 cantones en `registros`.
-    #      - Actualiza La Concordia (`0808` -> `dpa_canton="2302"`, `dpa_provin="23"`, `dpa_canton_shp="0808"`).
-    #      - Marca `es_galapagos=True` solo en los 3 cantones de código `"20"`.
-    #      - Comprueba 0 duplicados, conteo exacto `221 = 218 + 3` y que los 3 cantones destino de las ex-ZND existan.
-    #   3. LO QUE DEVUELVE (`tuple[pd.DataFrame, gpd.GeoDataFrame]`):
-    #      `(catalogo_221_filas, gdf_raw_224_poligonos_sin_mutar)`.
-    # ==============================================================================
+    # A. GLOSARIO PRINCIPAL (parámetros, constantes externas y objetos clave)
+    #    Formato por línea: origen | traducción o significado | por qué existe
+    #
+    # - `shp_path`:
+    #     Origen      : parámetro de entrada; viene de `DEFAULT_SHP_PATH` (ruta fija
+    #                   por defecto) o de `--shp-path` (opción escrita en la CLI,
+    #                   Command-Line Interface = consola o línea de comandos).
+    #     Significado : `Path` (objeto de ruta de archivo de Python) = "ruta del
+    #                   shapefile" (archivo de mapa digital compuesto por varios
+    #                   archivos; su archivo principal `.shp`, de "shape" = forma,
+    #                   guarda los contornos geométricos).
+    #     Por qué     : indicar y comprobar dónde está `nxcantones.shp` antes de leerlo.
+    #
+    # - `gdf_raw`:
+    #     Origen      : variable local creada con `gpd.read_file(shp_path)` usando
+    #                   `gpd` (alias de GeoPandas, librería de mapas para Python).
+    #     Significado : `GeoDataFrame` (tabla espacial con columna de dibujos de mapa);
+    #                   `raw` = "en crudo" (tal como viene del archivo, sin limpiar).
+    #     Por qué     : conservar los 224 polígonos (figuras cerradas del mapa: 218
+    #                   continentales + 3 de Galápagos + 3 antiguas Zonas No Delimitadas,
+    #                   sigla ZND = territorios sin límite cantonal definitivo en el
+    #                   mapa base, código provincial "90") sin alterarlos para la etapa 2.
+    #
+    # - `cols_requeridas`:
+    #     Origen      : constante local escrita como `tuple` (tupla: secuencia fija
+    #                   entre paréntesis que no se puede modificar).
+    #     Significado : "columnas requeridas" de la División Político-Administrativa
+    #                   (sigla DPA = sistema oficial de códigos y nombres de provincias
+    #                   y cantones del Ecuador): `DPA_PROVIN` (código de provincia),
+    #                   `DPA_DESPRO` (descripción/nombre de provincia), `DPA_CANTON`
+    #                   (código de cantón) y `DPA_DESCAN` (descripción/nombre de cantón).
+    #     Por qué     : evitar procesar un archivo de mapa al que le falten columnas base.
+    #
+    # - `EPSG_SALIDA`:
+    #     Origen      : constante global definida arriba del archivo (valor entero `32717`).
+    #     Significado : código EPSG (European Petroleum Survey Group = catálogo estándar
+    #                   de sistemas de coordenadas) de salida; `32717` corresponde a
+    #                   WGS 84 (World Geodetic System 1984 = modelo global de la Tierra)
+    #                   / UTM 17S (Universal Transverse Mercator, zona 17 sur, medido en metros).
+    #     Por qué     : exigir un CRS (Coordinate Reference System = sistema de referencia
+    #                   de coordenadas) plano en metros y rechazar grados (como `EPSG:4326`)
+    #                   o archivos sin proyección definida.
+    #
+    # - `DPA_PROVIN_ZND` / `DPA_PROVIN_GALAPAGOS`:
+    #     Origen      : constantes globales de texto (`"90"` y `"20"`).
+    #     Significado : código de provincia para Zonas No Delimitadas (`"90"`) y para
+    #                   Galápagos (`"20"`).
+    #     Por qué     : identificar sin escribir números mágicos las 3 zonas que se apartan
+    #                   y los 3 cantones insulares que se marcan aparte.
+    #
+    # - `PUENTE_LA_CONCORDIA`:
+    #     Origen      : constante global tipo `dict` (diccionario: pares clave -> valor).
+    #     Significado : tabla de equivalencia ("puente") que cambia el registro histórico
+    #                   de La Concordia desde `"0808"` (Esmeraldas) hacia `"2302"`
+    #                   (Santo Domingo de los Tsáchilas).
+    #     Por qué     : alinear el código antiguo del mapa con la provincia actual sin
+    #                   perder `"0808"` como referencia histórica.
+    #
+    # - `NUM_CANTONES_TOTALES` / `NUM_CANTONES_CONTINENTALES` / `NUM_CANTONES_GALAPAGOS`:
+    #     Origen      : constantes globales enteras (`int`: `221`, `218` y `3`).
+    #     Significado : conteo oficial esperado de cantones totales, continentales e insulares.
+    #     Por qué     : frenar el proceso si faltan o sobran cantones tras limpiar el mapa.
+    #
+    # - `mask_lc`:
+    #     Origen      : resultado local de comparar `catalogo["dpa_canton_shp"]` con `"0808"`.
+    #     Significado : `mask` = máscara booleana (serie de valores `bool`, verdadero `True`
+    #                   o falso `False`, uno por fila); `lc` = La Concordia.
+    #     Por qué     : comprobar que exista exactamente 1 fila `"0808"` y reescribirla
+    #                   a `"2302"` en un solo paso.
+    #
+    # - `catalogo`:
+    #     Origen      : `DataFrame` (tabla de filas y columnas parecida a Excel, de la
+    #                   librería `pandas`, alias `pd`) construido desde `registros` y
+    #                   ordenado por `dpa_canton`.
+    #     Significado : "catálogo" o tabla maestra limpia de 221 cantones (sin la columna
+    #                   de geometría/dibujos). Sus 6 columnas son: `dpa_provin`,
+    #                   `dpa_canton`, `dpa_canton_shp` (código original del `.shp`),
+    #                   `provincia`, `canton` y `es_galapagos` (marca `True`/`False`).
+    #     Por qué     : entregar la lista oficial validada lista para cruces tabulares.
+    #
+    # B. GLOSARIO COMPLEMENTARIO (variables internas y constantes de apoyo)
+    #
+    # - `faltantes` (`list`, lista mutable ordenada): columnas de `cols_requeridas` que
+    #   no existen en `gdf_raw`; sirve para lanzar un `ValueError` (error de valor
+    #   inválido) si el archivo no sirve.
+    # - `errores` (`list` de `str`, cadenas de texto): acumulador de mensajes de fallo;
+    #   permite reportar todos los problemas juntos en un solo `ValueError`.
+    # - `registros` (`list` de `dict`): filas válidas (221) reunidas antes de armar `catalogo`.
+    # - `znd_claves` (`list` de `str`): nombres de las antiguas zonas código `"90"` halladas
+    #   en el archivo; se compara contra `esperadas_znd` (`set`, conjunto sin repetidos,
+    #   sacado de `MAPEO_ZONAS_NO_DELIMITADAS_SHP`, diccionario legal de zonas y destinos).
+    # - `idx` y `row`: índice numérico de fila (`0, 1, 2...`) y contenido de esa fila en el bucle.
+    # - `PROVINCIA_INSULAR`: constante global esperada para el nombre de Galápagos.
+    # - `desajuste_gal`: máscara `bool` que detecta filas donde código `"20"` y nombre no coinciden.
+    # - `dups` (`list`) y `dups_par` (`DataFrame`): detectores de códigos o pares
+    #   `(provincia, canton)` repetidos.
+    # - `n_total`, `n_gal`, `n_cont` (`int`): conteos reales de filas totales, de Galápagos
+    #   y continentales (`total - Galápagos`).
+    # - `pares_continentales` (`set` de tuplas `(provincia, canton)`): nombres continentales
+    #   válidos (usando `~`, operador "NO" que invierte `True`/`False` en `pandas`) para
+    #   verificar que los cantones destino de las 3 antiguas zonas existan de verdad.
+    #
+    # C. EJEMPLO MAESTRO COMPLETO (con valores concretos de entrada y salida)
+    #    Nota: el orden de fila y las coordenadas `(x1 y1, ...)` son ficticios porque no
+    #    se tiene tu archivo real; los códigos territoriales sí corresponden a Ecuador.
+    #
+    #    1. LO QUE ENTRA (lectura desde disco; muestra de 9 filas de las 224 reales):
+    #       shp_path = Path("data/raw/cartografia/nxcantones.shp")  |  CRS: EPSG:32717
+    #       +------+------------+------------------------+------------+-------------------+----------------------+
+    #       | fila | DPA_PROVIN | DPA_DESPRO             | DPA_CANTON | DPA_DESCAN        | geometry             |
+    #       +------+------------+------------------------+------------+-------------------+----------------------+
+    #       |    0 | "1"        | "AZUAY"                | "101"      | "CUENCA"          | POLYGON((x1 y1,...)) |
+    #       |   44 | "08"       | "ESMERALDAS"           | "0808"     | "LA CONCORDIA"    | POLYGON((x1 y1,...)) |
+    #       |  112 | "17"       | "PICHINCHA"            | "1705"     | "RUMIÐAHUI"       | POLYGON((x1 y1,...)) |
+    #       |  218 | "20"       | "GALAPAGOS"            | "2001"     | "SAN CRISTOBAL"   | POLYGON((x1 y1,...)) |
+    #       |  219 | "20"       | "GALAPAGOS"            | "2002"     | "ISABELA"         | POLYGON((x1 y1,...)) |
+    #       |  220 | "20"       | "GALAPAGOS"            | "2003"     | "SANTA CRUZ"      | POLYGON((x1 y1,...)) |
+    #       |  221 | "90"       | "ZONAS NO DELIMITADAS" | "9001"     | "LAS GOLONDRINAS" | POLYGON((x1 y1,...)) |
+    #       |  222 | "90"       | "ZONAS NO DELIMITADAS" | "9003"     | "MANGA DEL CURA"  | POLYGON((x1 y1,...)) |
+    #       |  223 | "90"       | "ZONAS NO DELIMITADAS" | "9004"     | "EL PIEDRERO"     | POLYGON((x1 y1,...)) |
+    #       +------+------------+------------------------+------------+-------------------+----------------------+
+    #       (`POLYGON((x1 y1,...))` = contorno cerrado descrito por puntos x, y.)
+    #
+    #    2. QUÉ PASA PASO A PASO (en RAM = memoria temporal de trabajo):
+    #       - Fila 0          : "1" -> "01", "101" -> "0101" (rellena ceros a la izquierda).
+    #       - Fila 44         : entra como "0808" (Esmeraldas), pero `mask_lc` la actualiza
+    #                           a provincia "23" ("SANTO DOMINGO DE LOS TSACHILAS") y cantón
+    #                           "2302", conservando "0808" en `dpa_canton_shp`.
+    #       - Fila 112        : repara la Ñ dañada "Ð" -> "N": "RUMIÐAHUI" -> "RUMINAHUI".
+    #       - Filas 218 a 220 : provincia "20" -> `es_galapagos = True` (el resto `False`).
+    #       - Filas 221 a 223 : provincia "90" -> valida que estén en el diccionario legal,
+    #                           las guarda en `znd_claves` y ejecuta `continue` (salta el resto
+    #                           de la vuelta para NO meterlas en `registros`).
+    #       - Auditoría final : comprueba 0 duplicados, `221 = 218 + 3`, existencia de los
+    #                           cantones destino y ordena `catalogo` por `dpa_canton` (por eso
+    #                           "2302" baja después de "2003"). Si hay fallos, lanza `ValueError`.
+    #
+    #    3. QUÉ DEVUELVE (una `tuple` en RAM; NO crea ni edita `.shp`, `.xlsx` de Excel
+    #       ni archivos `.md` de texto Markdown en el disco duro):
+    #
+    #       A) `catalogo` (221 filas, SIN dibujos/columna `geometry`, 5 columnas `string`
+    #          de texto y `es_galapagos` como `bool`; `..` = filas omitidas en la muestra):
+    #       +-----+------------+------------+----------------+----------------------------------+-----------------+--------------+
+    #       | idx | dpa_provin | dpa_canton | dpa_canton_shp | provincia                        | canton          | es_galapagos |
+    #       +-----+------------+------------+----------------+----------------------------------+-----------------+--------------+
+    #       |   0 | "01"       | "0101"     | "0101"         | "AZUAY"                          | "CUENCA"        | False        |
+    #       |  .. | "17"       | "1705"     | "1705"         | "PICHINCHA"                      | "RUMINAHUI"     | False        |
+    #       |  .. | "20"       | "2001"     | "2001"         | "GALAPAGOS"                      | "SAN CRISTOBAL" | True         |
+    #       |  .. | "20"       | "2002"     | "2002"         | "GALAPAGOS"                      | "ISABELA"       | True         |
+    #       |  .. | "20"       | "2003"     | "2003"         | "GALAPAGOS"                      | "SANTA CRUZ"    | True         |
+    #       |  .. | "23"       | "2302"     | "0808"         | "SANTO DOMINGO DE LOS TSACHILAS" | "LA CONCORDIA"  | False        |
+    #       +-----+------------+------------+----------------+----------------------------------+-----------------+--------------+
+    #
+    #       B) APROXIMADO VISUAL DE LO QUE DEVUELVE (EJEMPLO SIMPLIFICADO)
+    #       Nota: esto es solo un aproximado para imaginar la salida; la estructura
+    #       real dentro de Python es más completa (más filas, índices propios, tipos
+    #       de dato internos, metadatos y el resto de columnas originales del mapa).
+    #
+    #       Entra la ruta al `.shp` (224 contornos) -> limpia y aparta 3 zonas ->
+    #       devuelve 1 `tuple` (pareja fija entre paréntesis) en RAM (memoria temporal
+    #       de trabajo). NO crea ni edita archivos `.shp`, Excel ni `.md` (texto Markdown)
+    #       en el disco:
+    #
+    #       (
+    #         catalogo,  # DataFrame (tabla tipo Excel): 221 filas x 6 columnas (sin mapa).
+    #                    # Muestra aproximada (`...` = filas omitidas; False/True = falso/verdadero):
+    #                    # [
+    #                    #   (0,   '01', '0101', '0101', 'AZUAY', 'CUENCA', False),
+    #                    #   (..., '17', '1705', '1705', 'PICHINCHA', 'RUMINAHUI', False),
+    #                    #   (..., '20', '2001', '2001', 'GALAPAGOS', 'SAN CRISTOBAL', True),
+    #                    #   (..., '23', '2302', '0808', 'SANTO DOMINGO DE LOS TSACHILAS', 'LA CONCORDIA', False),
+    #                    # ]
+    #
+    #         gdf_raw,   # GeoDataFrame (tabla con mapas): 224 filas y todas sus columnas
+    #                    # originales sin limpiar (`x, y` y `'1'/'101'` son ilustrativos;
+    #                    # POLYGON = contorno cerrado del mapa):
+    #                    # [
+    #                    #   (0,   '1',  '101',  'CUENCA',          POLYGON((x y, ...))),
+    #                    #   (..., '17', '1705', 'RUMIÐAHUI',       POLYGON((x y, ...))),
+    #                    #   (..., '90', '9001', 'LAS GOLONDRINAS', POLYGON((x y, ...))),
+    #                    # ]
+    #       )
+    #       # Para usarlos en Python (separa la pareja en dos variables):
+    #       # catalogo, gdf_raw = _cargar_catalogo_dpa_shapefile(shp_path)
     if not shp_path.exists():
         raise FileNotFoundError(f"No existe el shapefile requerido: {shp_path}")
 
@@ -784,56 +950,194 @@ def _leer_poblacion_excel(
     excel_path: Path,
     catalogo_dpa_shp: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame, tuple[tuple[str, str, str], ...]]:
-    """Lee el libro oficial del INEC (`Tabulado_cantonal_2010-2035_rev2024.xlsx`), valida cada
-    una de sus 24 pestañas provinciales con rigor contable y lo transforma de "formato ancho"
-    (años en columnas C..AB) a "formato largo" (una fila por cantón y año: 5,746 filas).
-
-    ¿Cómo está estructurada cada hoja provincial de este Excel?
-    - Celda `B11` (fila 11, col B): nombre bonito de la provincia con tildes (ej. `"Manabí"`).
-    - Fila 13 (`C13:O13` y `P13:AB13`): celdas combinadas con `"Estimación"` (2010–2022) y
-      `"Proyección"` (2023–2035). En modo solo lectura de `openpyxl`, solo las celdas ancla
-      `C13` y `P13` traen texto y las del medio llegan como `None`, así que hacemos *forward-fill*
-      (propagar la etiqueta hacia la derecha).
-    - Fila 14 (`C14:AB14`): los 26 años exactos `2010, 2011, ..., 2035`.
-    - Fila 15 (`B15` + `C15:AB15`): nombre de la provincia y **total provincial de control**
-      (comprobamos que la suma de sus cantones cuadre al 100% con la fila 15 en las 624 celdas).
-    - Filas 16 en adelante: cada cantón en la columna `B` y su población anual en `C..AB`,
-      hasta la primera fila vacía en `B`. También revisamos que no haya datos escondidos en
-      filas posteriores ni en la columna `AC` (columna 29).
+    """
+    Lee y valida las 24 hojas provinciales del libro oficial de población 
+    en Excel (.xlsx) del INEC (Instituto Nacional de Estadística y Censos, 
+    archivo Tabulado_cantonal_2010-2035_rev2024.xlsx) y convierte sus años (estan 1 en cada columna)
+    de columnas a filas (de 26 columnas C..AB a 5,746 filas: 221 cantones por 26 años).
+    
+    Estructura exigida en cada hoja provincial (descartando la pestaña Indice):
+    - Celda B11: nombre de la provincia con tildes (ejemplo: "Manabí").
+    - Fila 13 (C13:O13 y P13:AB13): celdas combinadas con "Estimación" (2010-2022) y
+      "Proyección" (2023-2035); al leer en modo solo lectura de openpyxl (librería para
+      Excel), solo C13 y P13 traen texto y el resto llega como None (vacío), así que se
+      propaga la etiqueta hacia la derecha (técnica forward-fill = relleno hacia adelante).
+    - Fila 14 (C14:AB14): los 26 años exactos de 2010 a 2035.
+    - Fila 15 (B15 y C15:AB15): nombre de provincia y total provincial de control (la suma
+      de sus cantones debe coincidir exactamente en las 24 x 26 = 624 celdas).
+    - Filas 16 en adelante: cada cantón en la columna B y su población en C..AB hasta la
+      primera fila con B vacía. También verifica que no haya datos escondidos debajo ni en
+      la columna AC (columna 29). Acumula todos los errores en un solo ValueError (error
+      de valor inválido).
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_leer_poblacion_excel(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_leer_poblacion_excel(...)`
+    # (`#` abre un comentario: la computadora lo ignora, es solo lectura humana.)
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `excel_path`: (`Path`) ruta al Excel `Tabulado_cantonal_2010-2035_rev2024.xlsx`.
-    # - `catalogo_dpa_shp`: tabla de 221 cantones devuelta por `_cargar_catalogo_dpa_shapefile`.
-    # - `anios_esperados`: lista `[2010, 2011, ..., 2035]` (26 años, desde `ANIO_INICIO_POBLACION` hasta `ANIO_FIN_POBLACION`).
-    # - `catalogo_por_par`: diccionario de búsqueda rápida `(provincia, canton) -> datos DPA`.
-    #   Usar el PAR `(provincia, canton)` evita confundir `BOLIVAR` de Carchi con `BOLIVAR` de Manabí!
-    # - `ALIAS_CANTONES_EXCEL`: constante global con las 6 equivalencias exactas Excel -> canónico.
-    # - `reglas_usadas_conteo`: cuenta cuántas veces se activó cada una de las 6 reglas; exigimos
-    #   cobertura biyectiva (cada regla debe usarse EXACTAMENTE 1 vez, ni 0 ni 2).
-    # - `wb` / `ws`: (`wb` = WorkBook / libro Excel; `ws` = WorkSheet / pestaña individual).
-    # - `_pad(fila)`: (`pad` = acolchar/rellenar) garantiza que toda fila tenga 29 columnas (`A..AC`)
-    #   rellenando con `None` si una fila vino más corta, evitando errores de índice `IndexError`.
-    # - `offset`: (`offset` = desplazamiento) posición `0..25` del año; como los años empiezan en la
-    #   columna `C` (índice `2` contando desde 0: A=0, B=1, C=2), el año `offset` está en `fila[2 + offset]`.
-    # - `dimension_221`: tabla maestra de 221 cantones enriquecida con `provincia_etiqueta` y `canton_etiqueta` (con tildes).
-    # - `df_poblacion`: tabla larga final de `221 x 26 = 5,746` filas ordenada por `["dpa_canton", "anio"]`.
     #
-    # EJEMPLO DE EJECUCIÓN (resumido para una hoja `"Guayas"`):
-    #   1. LO QUE ENTRA:
-    #      - Hoja `"Guayas"` con `B11 = "Guayas"`, `C13 = "Estimación"`, `P13 = "Proyección"`,
-    #        fila 14 = `[2010..2035]`, fila 15 = total provincial, fila 16 = `"Guayaquil"`,
-    #        fila 17 = `"El Empalme"` (dispara alias -> `"EMPALME"`), etc.
-    #   2. QUÉ HACE PASO A PASO:
-    #      - Suma los cantones de cada año y verifica que `suma == fila 15`.
-    #      - Traduce los 6 alias cerrados y busca cada `(provincia, canton)` en `catalogo_por_par`.
-    #      - Desenrolla cada cantón en 26 filas (una por cada año `2010..2035`).
-    #      - Al cerrar el libro (`finally: wb.close()`), comprueba que aparecieron los 221 cantones
-    #        exactos y que las 6 reglas de `ALIAS_CANTONES_EXCEL` se usaron 1 vez cada una.
-    #   3. LO QUE DEVUELVE:
-    #      `(df_poblacion [5,746 filas], dimension_221 [221 filas], reglas_aplicadas [6 tuplas])`.
+    # A. GLOSARIO COMPACTO (origen, significado/traducción y para qué existe):
+    #
+    # - `excel_path`: parámetro de entrada tipo `Path` (objeto de ruta de archivo en
+    #   Python) con la "ruta del Excel" oficial de población; indica qué archivo abrir.
+    # - `catalogo_dpa_shp`: parámetro de entrada tipo `pd.DataFrame` (tabla de filas y
+    #   columnas de la librería `pandas`, alias `pd`) que devuelve la función anterior
+    #   con los 221 cantones de la DPA (División Político-Administrativa: códigos y
+    #   nombres oficiales de Ecuador) tomados del shapefile (mapa digital `.shp`,
+    #   archivo de formas); sirve como referencia oficial para validar cada fila del Excel.
+    # - `anios_esperados`: `list` (lista mutable entre corchetes `[...]`) generada con
+    #   `range` desde `ANIO_INICIO_POBLACION` (2010) hasta `ANIO_FIN_POBLACION` (2035),
+    #   es decir `[2010, 2011, ..., 2035]` (26 años); valida la fila 14 y guía los bucles.
+    # - `catalogo_por_par`: `dict` (diccionario de pares clave -> valor entre llaves)
+    #   armado desde `catalogo_dpa_shp` usando `itertuples(index=False)` (recorrido por
+    #   filas sin incluir el índice); su clave es una `tuple` (pareja fija entre
+    #   paréntesis) `(provincia, canton)` para búsquedas en tiempo O(1) (acceso directo,
+    #   sin recorrer toda la tabla) y evita confundir homónimos como BOLIVAR en Carchi
+    #   (0402) frente a BOLIVAR en Manabí (1302).
+    # - `ALIAS_CANTONES_EXCEL`: constante global tipo `dict` con 6 equivalencias exactas
+    #   ("alias" = apodo o nombre alterno) del texto del Excel hacia el nombre canónico
+    #   (forma estándar oficial, ejemplo: "EL EMPALME" -> "EMPALME").
+    # - `reglas_usadas_conteo` y `reglas_aplicadas`: `dict` y `list` locales que cuentan
+    #   cuántas veces se activa cada una de las 6 reglas y guardan la tupla
+    #   `(provincia, nombre_excel, nombre_canonico)`; aseguran correspondencia biyectiva
+    #   (uno a uno exacto: cada regla debe usarse 1 sola vez, ni 0 ni 2).
+    # - `errores`, `provincias_vistas`, `cantones_vistos`: acumulador `list` de textos
+    #   (`str`) y dos `set` (conjuntos que no admiten repetidos); permiten juntar todos
+    #   los fallos, impedir provincias/cantones duplicados y restar conjuntos al final
+    #   para comprobar que estén exactamente los 221 cantones.
+    # - `wb` y `ws`: abreviaturas de `WorkBook` (libro completo de Excel abierto con
+    #   `openpyxl`) y `WorkSheet` (hoja o pestaña individual dentro del libro); permiten
+    #   recorrer las 24 pestañas provinciales en modo `read_only=True` (solo lectura).
+    # - `_pad(fila)`: función interna auxiliar (`pad` = rellenar o acolchar) que agrega
+    #   valores `None` (vacíos) al final de cualquier fila más corta hasta llegar a 29
+    #   celdas (`A..AC`), evitando un `IndexError` (error por pedir una posición inexistente).
+    # - `tipos_por_offset` y `offset`: `list` de etiquetas (`"estimacion"`/`"proyeccion"`)
+    #   y número de desplazamiento `0..25` (`offset` = distancia desde el inicio); como
+    #   la columna `C` es índice `2` en Python (A=0, B=1, C=2), el año `offset` vive en
+    #   `fila[2 + offset]`, y se compara contra `ANIO_FIN_ESTIMACION` (2022 según el
+    #   encabezado) para validar el tipo de serie.
+    # - `totales_prov`, `sumas_cantones`, `fin_tabla`: listas de 26 elementos (totales
+    #   oficiales de la fila 15 y acumuladores iniciados en cero) más un `bool` (booleano:
+    #   `True` verdadero o `False` falso) que avisa cuando aparece la primera fila vacía
+    #   en `B`; sirven para cuadrar la suma exacta y detectar datos escondidos debajo.
+    # - `info_cat` y `registro_dim`: `dict` devuelto por `.get(...)` con los datos DPA del
+    #   cantón (o `None` si no existe) y fila enriquecida que alimenta `filas_dimension`.
+    # - `dimension_221` y `df_poblacion`: los dos `DataFrame` finales ordenados con
+    #   `sort_values` y renumerados con `reset_index(drop=True)` (`drop=True` descarta el
+    #   índice viejo), usando `COLUMNAS_TERRITORIALES` y `COLUMNAS_POBLACION` (constantes
+    #   globales con el orden de columnas) y tipos estrictos: `string` (texto de pandas),
+    #   `int64` (número entero grande de 64 bits) y `bool`. `dimension_221` guarda 221
+    #   cantones con nombres con tildes (`_etiqueta`); `df_poblacion` guarda la tabla
+    #   larga de 5,746 filas (una por cantón y año).
+    #
+    # B. EJEMPLO MAESTRO (mini-hoja ilustrativa de Guayas; cifras de población FICTICIAS
+    #    solo para demostrar la suma exacta, códigos 0901/0908 sí corresponden a Ecuador):
+    #
+    #    1. LO QUE ENTRA (lectura desde disco; `.xlsx` con 24 hojas provinciales + Indice):
+    #       excel_path = Path("data/raw/Tabulado_cantonal_2010-2035_rev2024.xlsx")
+    #       Muestra de la pestaña "Guayas" (columnas `...` = años intermedios omitidos):
+    #       +------+---------------+--------------+-----+--------------+-----+----+
+    #       | fila | Col B         | Col C (2010) | ... | Col P (2023) | ... | AC |
+    #       +------+---------------+--------------+-----+--------------+-----+----+
+    #       |   11 | "Guayas"      | None         | ... | None         | ... |    |
+    #       |   13 | None          | "Estimación" | ... | "Proyección" | ... |    |
+    #       |   14 | None          | 2010         | ... | 2023         | ... |    |
+    #       |   15 | "Guayas"      | 2424000      | ... | 2825000      | ... |    |
+    #       |   16 | "Guayaquil"   | 2350000      | ... | 2740000      | ... |    |
+    #       |   17 | "El Empalme"  | 74000        | ... | 85000        | ... |    |
+    #       |   18 | None          | None         | ... | None         | ... |    |
+    #       +------+---------------+--------------+-----+--------------+-----+----+
+    #       (En `Col D..O` de fila 13 llega `None` por ser celda combinada con `C13`.)
+    #
+    #    2. QUÉ PASA PASO A PASO (todo en RAM = memoria temporal de trabajo):
+    #       - Verifica columna AC vacía (`fila[28]`), `B11 == B15` ("GUAYAS"), y rellena
+    #         fila 13 hacia la derecha: cols C..O -> "estimacion", cols P..AB -> "proyeccion".
+    #       - Lee fila 14 (`2010..2035`) y guarda fila 15 como control (`2424000`, `2825000`).
+    #       - Fila 16 ("Guayaquil"): no usa alias -> halla `0901` en `catalogo_por_par`.
+    #       - Fila 17 ("El Empalme"): clave `("GUAYAS", "EL EMPALME")` activa alias ->
+    #         `"EMPALME"`, suma 1 a `reglas_usadas_conteo` y halla `0908`.
+    #       - Fila 18 (B vacía): activa `fin_tabla = True` y revisa que C..AC sigan vacías.
+    #       - Cuadre exacto:
+    #           * 2010: 2350000 + 74000 = 2424000 (coincide con fila 15)
+    #           * 2023: 2740000 + 85000 = 2825000 (coincide con fila 15)
+    #       - "Desenrolla" cada cantón en 26 filas (una por año) para `filas_poblacion` y
+    #         guarda 1 sola fila en `filas_dimension`. Al salir (`finally`), cierra `wb`,
+    #         exige 1 uso por cada una de las 6 reglas y los 221 cantones exactos.
+    #
+    #    3. APROXIMADO VISUAL DE LO QUE DEVUELVE (1 `tuple` con 3 objetos en RAM):
+    #       Nota: esto es solo un aproximado para imaginar la salida; los DataFrame reales
+    #       en Python tienen más filas, columnas adicionales (`dpa_canton_shp`, etc.),
+    #       índices propios y tipos de dato internos. NO crea ni edita archivos `.xlsx`
+    #       ni `.md` (texto Markdown) en el disco: solo lee el Excel.
+    #
+#       (
+    #         df_poblacion,     # DataFrame (tabla en memoria): 5,746 filas (221 x 26), formato largo.
+    #                           # El primer número de cada `(...)` es el índice de fila (0 = primera fila,
+    #                           # NO es una columna del Excel); luego van dpa_provin (2 dígitos = provincia)
+    #                           # y dpa_canton (4 dígitos = provincia + cantón). `...` resume filas/columnas.
+    #                           # [ (0,   '01', '0101', ..., 'Cuenca',     2010, ..., 'estimacion', False),
+    #                           #   (..., '09', '0901', ..., 'Guayaquil',  2010, 2350000, 'estimacion', False),
+    #                           #   (..., '09', '0901', ..., 'Guayaquil',  2023, 2740000, 'proyeccion', False),
+    #                           #   (..., '09', '0908', ..., 'El Empalme', 2010, 74000,   'estimacion', False), ... ]
+    #
+    #         dimension_221,    # DataFrame: 221 filas con nombres con tildes (`_etiqueta`): evitando repetir en cantones
+    #                           # [ (0,   '01', '0101', ..., 'Azuay',  'Cuenca',     False),
+    #                           #   (..., '09', '0901', ..., 'Guayas', 'Guayaquil',  False),
+    #                           #   (..., '09', '0908', ..., 'Guayas', 'El Empalme', False), ... ]
+    #
+#         reglas_aplicadas,  # Tupla fija (no se puede modificar) con 6 filas:
+    #                            # 1 por cada cantón con nombre corregido entre
+    #                            # el Excel (.xlsx) y el mapa digital (.shp).
+    #                            #
+    #                            # Cada fila trae 3 textos del MISMO cantón:
+    #                            #   (provincia, nombre_en_excel, nombre_en_mapa)
+    #                            #   6 filas x 3 textos = 18 datos (NO 18 provincias)
+    #                            #
+    #                            # Ejemplo visual de las 6 filas ordenadas A-Z
+    #                            # (la única real visible en tu código es GUAYAS;
+    #                            #  las otras 5 son FICTICIAS, solo ilustrativas):
+    #                            #   (
+    #                            #     ('GUAYAS',    'EL EMPALME',       'EMPALME'),      # real
+    #                            #     ('PROV_EJ_B', 'LA VILLA NUEVA',   'VILLA NUEVA'),  # ficticia
+    #                            #     ('PROV_EJ_C', 'SAN JOSE DE SUR',  'SAN JOSE'),     # ficticia
+    #                            #     ('PROV_EJ_D', 'EL PUEBLO NORTE',  'PUEBLO NORTE'), # ficticia
+    #                            #     ('PROV_EJ_E', 'SANTA ANA VIEJA',  'SANTA ANA'),    # ficticia
+    #                            #     ('PROV_EJ_F', 'PUERTO DEL VALLE', 'PUERTO VALLE'), # ficticia
+    #                            #   )
+    #                            #
+    #                            # Consultas rápidas en Python (cuenta desde 0):
+    #                            #   len(reglas_aplicadas)   -> 6  (filas, no 18)
+    #                            #   reglas_aplicadas[0]     -> ('GUAYAS', 'EL EMPALME', 'EMPALME')
+    #                            #   reglas_aplicadas[0][1]  -> 'EL EMPALME'
+    #                            #   (con tus 5 reglas reales, [0] será la provincia
+    #                            #    que vaya primero en orden alfabético A-Z)
+    #                            #
+    #                            # Solo vive en RAM (memoria temporal); no toca disco.
+    #       )
+    #
+    #       Ejemplo de uso (desempaquetado: reparte los 3 objetos en 3 variables):
+    #         df_pob, dim_221, reglas = _leer_poblacion_excel(excel_path, catalogo)
+    #
+    #         # Qué queda en cada variable (cifras de población ficticias; `...` = omitido):
+    #         # len(df_pob)   -> 5746  (221 cantones x 26 años; fila 0 = Cuenca, '0101', 2010)
+    #         # len(dim_221)  -> 221   (1 fila por cantón con tildes, ej. 'Azuay', 'Cuenca')
+    #         # len(reglas)   -> 6     (tupla con las 6 correcciones ordenadas A-Z)
+    #         # reglas[0]     -> ('GUAYAS', 'EL EMPALME', 'EMPALME')  # según muestra de arriba
+    #
+    #  IMPORTANTE:
+    # Solo 6 de los 221 cantones necesitan regla especial en `ALIAS_CANTONES_EXCEL`.
+    # Los otros 215 ya coinciden directo tras quitar tildes y pasar a mayúsculas:
+    # caen en el `else` y NO se anotan en `reglas_aplicadas`.
+    #
+
+    # Notas de Python usadas en el cuerpo de la función:
+    # - `*COLUMNAS_TERRITORIALES` (asterisco de desempaquetado): inserta todos los
+    #   nombres de esa lista/tupla dentro de otra lista nueva sin anidar listas.
+    # - `{k: 0 for k in ALIAS_CANTONES_EXCEL}` (comprensión de diccionario): crea en una
+    #   sola línea un diccionario con todas las reglas inicializadas en `0`.
+    # - `!=` significa "distinto de"; `<=` significa "menor o igual"; `f"...{var!r}"` es
+    #   un texto formateado (f-string) donde `!r` muestra comillas y caracteres ocultos.
+    # - `enumerate(..., start=1)`: recorre una lista entregando a la vez el contador y
+    #   el dato (empezando en `1` para mostrar números de fila humanos de Excel).
     # ==============================================================================
     if not excel_path.exists():
         raise FileNotFoundError(f"No existe el archivo Excel requerido: {excel_path}")
@@ -1143,43 +1447,142 @@ def _conciliar_homicidios(
     homi_path: Path,
     dimension_221: pd.DataFrame,
 ) -> tuple[pd.DataFrame, int]:
-    """Lee la base limpia de homicidios continentales (`homi_final.parquet`, 38,565 registros),
-    audita su coherencia temporal y le asigna a cada evento su código oficial `dpa_canton`
-    cruzándolo estrictamente por `(provincia, canton)` contra la tabla `dimension_221`.
+    """Lee y revisa el archivo de homicidios (formato Parquet, homi_final.parquet) 
+    para confirmar que sus fechas, años y meses coincidan, y le asigna a cada registro 
+    su código oficial de cantón de la División Político-Administrativa (4 dígitos).
 
-    ¿Qué revisa antes de dejar pasar los datos?
-    1. Que existan las 5 columnas clave (`fecha_hecho`, `anio_hecho`, `mes_hecho`, `provincia`, `canton`)
-       y que ninguna tenga valores nulos (`NaN`/`NaT`) ni cadenas vacías.
-    2. Que `fecha_hecho` sea una fecha real (`datetime64`) y que su año y mes coincidan al 100%
-       con `anio_hecho` y `mes_hecho` (evita filas con fecha de marzo etiquetadas como abril).
-    3. Que todos los años caigan dentro del rango `2010..2024`.
-    4. Que el 100% de los eventos empaten con un cantón válido en `dimension_221` y que **ninguno**
-       pertenezca a Galápagos (porque Galápagos se trata en un flujo separado desde la Fase 3).
+    Qué comprueba antes de aceptar los datos:
+    1. Que existan las 5 columnas clave (fecha_hecho, anio_hecho, mes_hecho, provincia y
+       canton) y ninguna tenga valores vacíos (NaN = no es un número, NaT = no es una
+       fecha) ni textos en blanco.
+    2. Que fecha_hecho sea una fecha real (tipo datetime64, fecha y hora de 64 bits) y que
+       su año y su mes coincidan con anio_hecho y mes_hecho (por ejemplo, atrapa una fecha
+       de marzo etiquetada como abril).
+    3. Que todos los años estén dentro del rango permitido (2010 a 2024 según tu código).
+    4. Que todos los registros coincidan con un cantón válido de dimension_221 y ninguno
+       caiga en Galápagos (porque esas islas se procesan en otro flujo).
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_conciliar_homicidios(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_conciliar_homicidios(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `homi_path`: (`Path`) ruta al Parquet `data/processed/homi_final.parquet`.
-    # - `dimension_221`: tabla de los 221 cantones devuelta por `_leer_poblacion_excel`.
-    # - `NaT`: ("Not a Time" = No es una Fecha) es el equivalente de `NaN` para columnas de fechas.
-    # - `MESES_ES_A_INT`: constante global que convierte `"ENERO"` -> `1`, ..., `"DICIEMBRE"` -> `12`.
-    # - `Int64` (con `I` mayúscula): entero "nulable" de pandas que permite mezclar números enteros y `pd.NA`
-    #   durante la validación; al final, ya sin nulos, pasamos a `int64` (con `i` minúscula, puro y rápido).
-    # - `validate="many_to_one"`: candado de `.merge(...)` que asegura que muchos homicidios pueden caer en
-    #   UN mismo cantón, pero que ese cantón nunca esté duplicado en `dimension_221` (si estuviera duplicado,
-    #   multiplicaría homicidios falsos y pandas abortaría de inmediato).
-    # - `homicidios_la_concordia`: contador de cuántos eventos cayeron en `dpa_canton == "2302"` (193 reales).
     #
-    # EJEMPLO DE EJECUCIÓN:
-    #   1. LO QUE ENTRA:
-    #      `homi_final.parquet` con 38,565 filas (ej. `2023-05-14 | 2023 | MAYO | SANTO DOMINGO... | LA CONCORDIA`).
-    #   2. QUÉ HACE PASO A PASO:
-    #      - Convierte `"MAYO"` -> `5` y verifica que `fecha_hecho.dt.month == 5` y `dt.year == 2023`.
-    #      - Cruza `(provincia, canton)` contra `dimension_221` -> obtiene `dpa_canton = "2302"`.
-    #      - Comprueba 0 filas sin emparejar y 0 filas en Galápagos.
-    #   3. LO QUE DEVUELVE (`tuple[pd.DataFrame, int]`):
-    #      `(df_homologado [38,565 filas x 3 cols: dpa_canton, anio, mes], 193)`.
+    # A. GLOSARIO COMPACTO (origen, traducción/significado y por qué existe):
+    #
+    # - `homi_path`: parámetro tipo `Path` (objeto de ruta de archivo en Python) con
+    #   la "ruta del archivo de homicidios" en formato Parquet (`.parquet`, archivo
+    #   tabular binario optimizado para grandes tablas y lectura rápida); dice qué
+    #   archivo abrir desde el disco (almacenamiento permanente).
+    # - `dimension_221`: parámetro tipo `pd.DataFrame` (tabla de filas y columnas de
+    #   la librería `pandas`, alias `pd`) que devuelve `_leer_poblacion_excel` con la
+    #   ficha única de los 221 cantones; sirve como tabla maestra oficial para cruzar
+    #   cada evento y pegarle su código cantonal.
+    # - `df_raw`: `DataFrame` local leído con `pd.read_parquet(homi_path)`; `raw`
+    #   significa "en crudo" (tal como viene del archivo), y existe para validar las
+    #   columnas y fechas sin modificar el archivo original.
+    # - `cols_requeridas` y `faltantes`: `tuple` (tupla = lista fija entre paréntesis
+    #   que no se puede cambiar) con las 5 columnas obligatorias y `list` (lista
+    #   modificable entre corchetes) con las que no existan en `df_raw`; detienen el
+    #   proceso al inicio si al archivo le falta alguna columna base.
+    # - `es_fecha_dt` y `datetime64`: variable `bool` (`True` verdadero / `False`
+    #   falso) que confirma si `fecha_hecho` tiene un `dtype` (tipo de dato de la
+    #   columna) `datetime64` (formato real de fecha/hora en pandas); garantiza poder
+    #   extraer el año (`.dt.year`) y el mes (`.dt.month`) sin fallar.
+    # - `NaN`, `NaT`, `pd.NA` y `errores`: tres marcadores de dato vacío (`NaN` = Not a
+    #   Number, para números/texto; `NaT` = Not a Time, para fechas; `pd.NA` = vacío
+    #   moderno de pandas) y una `list` de textos (`str`, cadenas de texto) donde se
+    #   acumulan todos los fallos para lanzarlos juntos en un único `ValueError`.
+    # - `MESES_ES_A_INT` y `mes_int`: constante global tipo `dict` (diccionario de
+    #   pares clave -> valor) que traduce meses en español a entero (`"ENERO"` -> `1`
+    #   hasta `"DICIEMBRE"` -> `12`), y columna resultante `mes_int` creada con
+    #   `.map(...)` (sustituir cada texto usando ese diccionario); permite comparar el
+    #   mes escrito en texto contra el mes numérico de `fecha_hecho`.
+    # - `Int64` vs. `int64`: tipos de dato entero de 64 bits en pandas; `Int64` (con
+    #   `I` mayúscula) es "nulable" (admite mezclar enteros con `pd.NA` mientras se
+    #   valida sin romperse), e `int64` (con `i` minúscula) es entero puro y rápido,
+    #   usado al final cuando ya se comprobó que no queda ningún vacío.
+    # - `anio_num`, `anio_int` y `% 1`: `anio_num` intenta convertir `anio_hecho` a
+    #   número con `pd.to_numeric(..., errors="coerce")` (lo no numérico pasa a `NaN`);
+    #   `%` (operador módulo = residuo de una división) revisa si `anio_num % 1 != 0`
+    #   (`!=` significa "distinto de") para cazar decimales como `2023.5`, y `anio_int`
+    #   conserva solo enteros válidos o vacíos (`pd.NA`) usando `.where(...)` (deja el
+    #   valor si se cumple la condición; si no, lo vuelve vacío).
+    # - `mask_mes_invalido`, `mask_anio`, `mask_mes`: máscaras booleanas (series de
+    #   `True`/`False`, una por fila) creadas con `.notna()` (no vacío), `.isna()` (sí
+    #   vacío) y `&` (operador lógico "Y": ambas condiciones a la vez); filtran solo
+    #   las filas válidas antes de comparar años y meses para no chocar con `pd.NA`.
+    # - `ANIO_INICIO_POBLACION`, `ANIO_FIN_TASAS` y `fuera_rango`: constantes globales
+    #   de límite inferior y superior (`2010` y `2024` según tu docstring) y filas que
+    #   se salen usando `|` (operador lógico "O": se cumple una o la otra); detectan
+    #   fechas imposibles o fuera del periodo del estudio.
+    # - `trabajo`, `dim_cruce`, `cruzado` y `.merge(...)`: dos tablas ligeras (`.copy()`
+    #   crea una copia para no alterar `dimension_221`) que se unen con `.merge` (cruzar
+    #   tablas como un BUSCARV de Excel), `how="left"` (unión izquierda: conserva todos
+    #   los homicidios aunque no hallen cantón) y `validate="many_to_one"` (candado:
+    #   muchos homicidios pueden ir a 1 cantón, pero ese cantón no puede estar repetido
+    #   en `dimension_221`, evitando duplicar eventos falsos).
+    # - `sin_emparejar`, `pares_no_map` y `en_galapagos`: detectores booleanos de filas
+    #   sin código `dpa_canton` (juntando pares únicos sin repetir con `set`, `zip` =
+    #   emparejar dos columnas y `sorted` = ordenar de la A a la Z, usando `"<NA>"` para
+    #   evitar errores al ordenar vacíos) y de filas que hayan caído en Galápagos.
+    # - `PUENTE_LA_CONCORDIA` y `homicidios_la_concordia`: constante global externa de
+    #   la que se toma `"dpa_canton"` (`"2302"`) y contador entero (`int`) de cuántas
+    #   filas cayeron en ese código (`193` según tu comentario original).
+    # - `df_homologado`: `DataFrame` final limpio con 3 columnas (`dpa_canton` como
+    #   `string` = texto de pandas, `anio` como `int64` y `mes` como `int64`).
+    #
+    # B. EJEMPLO MAESTRO (filas y orden FICTICIOS porque no se lee el archivo real;
+    #    los conteos 38,565 y 193 provienen de tus comentarios, no del disco):
+    #
+    #    1. LO QUE ENTRA (lectura desde disco; muestra de 3 filas válidas + 1 mala):
+    #       homi_path = Path("data/processed/homi_final.parquet")
+    #       dimension_221 (ya en RAM = memoria temporal de trabajo) trae '0101', '0901' y '2302'.
+    #       +------+------------+------------+-----------+---------------------+---------------+
+    #       | fila | fecha_hecho| anio_hecho | mes_hecho | provincia           | canton        |
+    #       +------+------------+------------+-----------+---------------------+---------------+
+    #       |    0 | 2023-05-14 | 2023       | "MAYO"    | "Santo Domingo..."  | "La Concordia"|
+    #       |    1 | 2019-11-02 | 2019       | "NOVIEMBRE"| "GUAYAS"            | "GUAYAQUIL"   |
+    #       |    2 | 2024-01-20 | 2024       | "ENERO"   | "Azuay"             | "Cuenca"      |
+    #       | (ej) | 2023-03-10 | 2023.5     | "ABRIL"   | "AZUAY"             | "CUENCA"      |
+    #       +------+------------+------------+-----------+---------------------+---------------+
+    #       (La última fila `(ej)` solo ilustra qué atrapa la validación.)
+    #
+    #    2. QUÉ PASA PASO A PASO (todo en RAM, sin modificar `homi_final.parquet`):
+    #       - Normaliza texto (mayúsculas/sin tildes) y convierte meses: "MAYO" -> 5,
+    #         "NOVIEMBRE" -> 11, "ENERO" -> 1.
+    #       - En filas 0, 1 y 2: años enteros (`% 1 == 0`), en rango `2010..2024`, y
+    #         `fecha_hecho` coincide con año y mes (`2023-05` == `2023` y `5`).
+    #       - Si entrara `(ej)`: `2023.5 % 1 != 0` guarda error de no entero, y si fuera
+    #         `2023` marcaría descuadre de mes (`3 != 4`); todo iría junto a `ValueError`.
+    #       - Cruza `(provincia, canton)` contra `dimension_221` y pega `dpa_canton`:
+    #         fila 0 -> `'2302'`, fila 1 -> `'0901'`, fila 2 -> `'0101'`.
+    #       - Verifica 0 filas sin emparejar y 0 filas en Galápagos; cuenta `'2302'`.
+    #
+    #    3. APROXIMADO VISUAL DE LO QUE DEVUELVE (1 `tuple` con 2 objetos en RAM):
+    #       Nota: esto es solo un aproximado para imaginar la salida; el `DataFrame`
+    #       real dentro de Python es más completo (38,565 filas, índice propio y tipos
+    #       internos). NO crea ni edita archivos `.parquet`, Excel ni `.md` (Markdown)
+    #       en el disco: solo lee el Parquet.
+    #
+    #       (
+    #         df_homologado,          # DataFrame: 38,565 filas x 3 cols (dpa_canton, anio, mes).
+    #                                 # El primer número es el índice de fila (desde 0, NO es columna):
+    #                                 # [ (0,   '2302', 2023, 5), #5 es el mes
+    #                                 #   (1,   '0901', 2019, 11),
+    #                                 #   (2,   '0101', 2024, 1), ... ]
+    #
+    #         homicidios_la_concordia # int (número entero simple): 193  (cifra de tus comentarios)
+    #       ) 
+    # IMPORTANTE: 5 de febrero de 2012, el 64,92% de electores votó para que La Concordia pasara de Esmeraldas a Santo Domingo de los Tsáchilas
+    #       
+    #       # Uso en Python (desempaquetado: reparte los 2 resultados en 2 variables):
+    #       # df_homi, n_la_concordia = _conciliar_homicidios(homi_path, dim_221)
+    #
+    # Trucos de Python/pandas usados aquí:
+    # - `f"...{var!r}"` (f-string): inserta la variable entre llaves; `!r` añade comillas
+    #   para ver espacios o caracteres ocultos.
+    # - `.unique().tolist()`: saca valores distintos sin repetir y los pasa a lista simple.
+    # - `"\n- ".join(errores)`: une todos los textos de la lista en un solo mensaje con
+    #   saltos de línea (`\n`) y viñetas `- `.
     # ==============================================================================
     if not homi_path.exists():
         raise FileNotFoundError(f"No existe el archivo de homicidios requerido: {homi_path}")
@@ -1330,51 +1733,137 @@ def _construir_paneles_tasas(
     df_poblacion: pd.DataFrame,
     df_homi_homologado: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Construye los dos "paneles balanceados" de tasas de homicidios por cada 100,000 habitantes
-    para los 218 cantones continentales entre 2010 y 2024:
-      1. Panel anual (`218 cantones x 15 años = 3,270 filas`).
-      2. Panel mensual (`218 cantones x 180 meses = 39,240 filas`).
+    """Arma dos tablas completas (paneles balanceados) 
+    de tasas de homicidios por cada 100,000 habitantes para los 218 cantones 
+    continentales del Ecuador entre 2010 y 2024:
+    1. Tabla anual: 218 cantones x 15 años = 3,270 filas.
+    2. Tabla mensual: 218 cantones x 180 meses = 39,240 filas.
 
-    ¿Qué significa "panel balanceado" con "ceros explícitos"?
-    En `homi_final.parquet` solo aparecen filas donde SÍ hubo homicidios: si en el cantón Oña
-    no hubo ningún homicidio en marzo de 2016, simplemente no existe esa fila. Pero para dibujar
-    mapas y entrenar series de tiempo necesitamos que TODOS los 218 cantones aparezcan en TODOS
-    los años y meses, con `homicidios = 0` y `tasa = 0.0` (nunca vacíos `NaN`).
+    Qué significa panel balanceado con ceros explícitos:
+    En el archivo de homicidios solo existen filas cuando sí hubo al menos un caso (si un
+    cantón tuvo 0 homicidios en un mes, esa fila no existe). Aquí se fuerza que los 218
+    cantones aparezcan en todos los años y meses, rellenando los huecos con homicidios = 0
+    y tasa = 0.0 (nunca vacíos NaN).
 
-    Nota matemática importante sobre la tasa mensual:
-    `tasa_mensual_no_anualizada_100k = (homicidios_del_mes / poblacion_del_anio) * 100_000`.
-    NO se multiplica por 12 ("no anualizada"), de modo que sumar las 12 tasas mensuales de un
-    cantón da EXACTAMENTE su `tasa_anual_100k` (cierre aditivo perfecto).
+    Nota sobre la tasa mensual (no anualizada):
+    tasa_mensual_no_anualizada_100k = (homicidios_del_mes / poblacion_del_anio) * 100_000.
+    No se multiplica por 12 para que sumar los 12 meses de un cantón coincida con su tasa
+    anual (salvo diferencias mínimas de redondeo binario en decimales, del orden de 1e-16).
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_construir_paneles_tasas(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_construir_paneles_tasas(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `df_poblacion`: tabla de 5,746 filas (221 cantones x 26 años, 2010-2035) devuelta por `_leer_poblacion_excel`.
-    # - `df_homi_homologado`: tabla de 38,565 eventos con `(dpa_canton, anio, mes)` devuelta por `_conciliar_homicidios`.
-    # - `pob_cont`: (`pob` = población + `cont` = continental) recorte de `df_poblacion` que quita
-    #   Galápagos (`~df_poblacion["es_galapagos"]`; el símbolo `~` es "NO" en pandas) y recorta los años
-    #   al rango `ANIO_INICIO_POBLACION..ANIO_FIN_TASAS` (`2010..2024`, constantes definidas arriba).
-    # - `ventana_tesis`: etiqueta `"plan_2010_2023"` si `anio <= ANIO_FIN_VENTANA_PLAN` (`2023`),
-    #   o `"extension_2024"` para el año 2024. Permite filtrar en un segundo el alcance original del Plan vs. el ampliado.
-    # - `groupby(..., observed=True).size()`: (`group by` = agrupar por) cuenta cuántas filas (homicidios)
-    #   cayeron en cada `(dpa_canton, anio)` o `(dpa_canton, anio, mes)`. `observed=True` evita advertencias
-    #   de futuras versiones de pandas al agrupar columnas categóricas.
-    # - `how="cross"`: ("producto cartesiano") multiplica cada fila de `pob_cont` (3,270 cantón-año) por
-    #   los 12 meses (`1..12`), generando automáticamente las `3,270 x 12 = 39,240` combinaciones exactas.
-    # - `how="left"` + `.fillna(0)`: ("unión izquierda" + "rellenar vacíos con cero") conserva los 218 cantones
-    #   de la plantilla base y pone `0` donde `conteo_anual`/`conteo_mensual` no encontró homicidios.
-    # - `periodo`: etiqueta estándar `"YYYY-MM"` (ej. `"2010-01"`, `"2024-12"`) usando `.str.zfill(2)` en el mes.
     #
-    # EJEMPLO DE EJECUCIÓN (para 1 cantón hipotético `0110 OÑA` con 3,500 hab. y 0 homicidios en 2023,
-    # y `1701 QUITO` con 2,800,000 hab. y 280 homicidios en 2023):
-    #   - En `df_anual`:
-    #       `0110 | 2023 | homicidios=0   | poblacion=3500    | tasa_anual_100k=0.0  | plan_2010_2023`
-    #       `1701 | 2023 | homicidios=280 | poblacion=2800000 | tasa_anual_100k=10.0 | plan_2010_2023`
-    #   - En `df_mensual`:
-    #       12 filas por cada cantón-año (`2023-01` .. `2023-12`); si en enero Quito tuvo 28 homicidios,
-    #       `tasa_mensual_no_anualizada_100k = (28 / 2_800_000) * 100_000 = 1.0`.
-    #   - Devuelve: `(df_anual [3,270 filas], df_mensual [39,240 filas])`.
+    # A. GLOSARIO COMPACTO (origen, traducción/significado y por qué existe):
+    #
+    # - `df_poblacion`: parámetro de entrada tipo `pd.DataFrame` (tabla de filas y
+    #   columnas en memoria de `pandas`, alias `pd`) que devuelve `_leer_poblacion_excel`
+    #   con 5,746 filas (221 cantones x 26 años, 2010-2035); aporta la plantilla de
+    #   cantones, códigos DPA (División Político-Administrativa: códigos oficiales del
+    #   Ecuador) y población anual usada como denominador.
+    # - `df_homi_homologado`: parámetro tipo `DataFrame` devuelto por `_conciliar_homicidios`
+    #   con 38,565 filas y 3 columnas (`dpa_canton`, `anio`, `mes`); aporta los eventos
+    #   que se contarán por cantón, año y mes.
+    # - `pob_cont`: tabla local (`pob` = población, `cont` = continental) creada con
+    #   `.loc[...]` (filtro de filas), `~` (operador "NO": invierte verdadero/falso para
+    #   excluir Galápagos), `&` (operador "Y": exige ambas condiciones), `.between(...)`
+    #   (entre dos valores inclusive, usando las constantes globales `ANIO_INICIO_POBLACION`
+    #   2010 y `ANIO_FIN_TASAS` 2024), `.drop(columns=...)` (borra `es_galapagos` porque
+    #   ya todas son continentales) y `.copy()` (copia aparte para no tocar el original);
+    #   sirve como molde base exacto de 3,270 filas (218 x 15).
+    # - `ventana_tesis`: columna nueva de texto (`string`) creada con `pd.Series(...)`
+    #   (una sola columna) y `.where(condición, valor_si_falso)` (conserva `"plan_2010_2023"`
+    #   si `anio <= ANIO_FIN_VENTANA_PLAN`, es decir menor o igual a 2023; si es falso,
+    #   pone `"extension_2024"`); permite separar rápido el periodo original del ampliado.
+    # - `conteo_anual` y `conteo_mensual`: tablas resumen creadas con `.groupby(...)`
+    #   (agrupar filas que comparten el mismo cantón y fecha), `observed=True` (en datos
+    #   categóricos solo muestra valores presentes; sobre texto/entero no afecta), `.size()`
+    #   (cuenta cuántas filas/homicidios cayó en cada grupo), `.rename("homicidios")`
+    #   (nombra esa columna de conteo) y `.reset_index()` (convierte cantón/año/mes de
+    #   vuelta en columnas normales); condensan los 38,565 eventos en conteos exactos.
+    # - `df_meses` y `base_mensual`: `df_meses` es una tablita de 12 filas (`range(1, 13)`
+    #   genera del 1 al 12, excluyendo el 13), y `base_mensual` nace de `.merge(..., how="cross")`
+    #   ("producto cartesiano": combina cada una de las 3,270 filas de `pob_cont` con los
+    #   12 meses, creando 39,240 filas exactas); arma el molde mensual completo.
+    # - `.merge(..., how="left", validate="one_to_one")` y `.fillna(0)`: cruce parecido
+    #   a BUSCARV de Excel; `how="left"` (unión izquierda) conserva todas las filas del
+    #   molde base aunque no haya homicidios, `validate="one_to_one"` ("uno a uno") frena
+    #   con error si algún lado repite claves (evita duplicar casos), y `.fillna(0)`
+    #   cambia los vacíos `NaN` ("no es un número") por `0` (ceros explícitos).
+    # - `tasa_anual_100k` y `tasa_mensual_no_anualizada_100k`: columnas numéricas con
+    #   decimales (`float64`, 64 bits) calculadas como `(homicidios / poblacion) * 100_000.0`
+    #   (el guion bajo `_` en `100_000.0` solo facilita leer "cien mil", Python lo ignora);
+    #   permiten comparar cantones grandes y pequeños sobre una misma base poblacional.
+    # - `periodo`: columna de texto en formato `"AAAA-MM"` (ejemplo `"2023-01"`) armada
+    #   uniendo año + guion + mes con `.str.zfill(2)` (`zero fill` = rellena con cero a
+    #   la izquierda hasta 2 dígitos: `"1"` -> `"01"`, `"12"` -> `"12"`); facilita ordenar
+    #   cronológicamente y rotular gráficos o mapas.
+    # - `COLUMNAS_TERRITORIALES`, `COLUMNAS_TASAS_ANUAL`, `COLUMNAS_TASAS_MENSUAL`:
+    #   constantes globales (no visibles en este fragmento) con las listas de columnas
+    #   finales; el asterisco `*` en `(*COLUMNAS_TERRITORIALES, ...)` desempaqueta sus
+    #   nombres dentro de una tupla (lista fija) para no anidar listas.
+    # - `df_anual` y `df_mensual`: los dos `DataFrame` finales con tipos estrictos
+    #   (`string` texto, `int64` entero de 64 bits, `float64` decimal), ordenados con
+    #   `.sort_values(...)` y renumerados desde `0` con `.reset_index(drop=True)`
+    #   (`drop=True` descarta el índice viejo); son el producto listo de la función.
+    #
+    # B. EJEMPLO MAESTRO (cifras de población y homicidios HIPOTÉTICAS tomadas del
+    #    ejemplo de tus comentarios; códigos `0110` Oña y `1701` Quito sí son reales):
+    #
+    #    1. LO QUE ENTRA (ya en RAM = memoria temporal; NO lee nada del disco):
+    #       - `df_poblacion` (5,746 filas; muestra de 2 cantones continentales + 1 Galápagos):
+    #           '0110' (Oña),   2023, pob = 3,500,     es_galapagos = False
+    #           '1701' (Quito), 2023, pob = 2,800,000, es_galapagos = False
+    #           '2001' (S. Cristóbal), 2023,           es_galapagos = True  (se descarta)
+    #       - `df_homi_homologado` (38,565 filas; muestra en 2023):
+    #           '0110' (Oña)   -> 0 filas en todo 2023
+    #           '1701' (Quito) -> 280 filas en 2023 (28 de ellas en mes 1 = enero)
+    #
+    #    2. QUÉ PASA PASO A PASO (todo en RAM):
+    #       - Filtra `pob_cont`: saca Galápagos ('2001') y deja años 2010..2024 (3,270 filas).
+    #       - Etiqueta `ventana_tesis`: 2023 -> "plan_2010_2023"; 2024 -> "extension_2024".
+    #       - Panel anual: agrupa homicidios -> '0110' no aparece; '1701' da 280.
+    #         Al cruzar con `how="left"` + `.fillna(0)`:
+    #           * '0110' (2023): homicidios = 0,   tasa = (0 / 3500) * 100000 = 0.0
+    #           * '1701' (2023): homicidios = 280, tasa = (280 / 2800000) * 100000 = 10.0
+    #       - Panel mensual: multiplica `pob_cont` x 12 meses (`how="cross"` -> 39,240 filas).
+    #         Agrupa por `(cantón, año, mes)`, rellena ausentes con 0 y arma `periodo`:
+    #           * '0110' (2023, mes 1): periodo="2023-01", homicidios=0,  tasa=0.0
+    #           * '1701' (2023, mes 1): periodo="2023-01", homicidios=28, tasa=(28/2800000)*100000 = 1.0
+    #         (Quito genera 12 filas: "2023-01" .. "2023-12"; Oña también 12 filas con 0.0.)
+    #       - Ordena por código de cantón y fecha, y renumera índices desde 0.
+    #
+    #    3. APROXIMADO VISUAL DE LO QUE DEVUELVE (1 `tuple` con 2 tablas en RAM):
+    #       Nota: esto es solo un aproximado; las tablas reales tienen todas las columnas
+    #       de `COLUMNAS_TASAS_ANUAL`/`MENSUAL` (no visibles en este fragmento), tipos
+    #       internos e índice propio. NO crea ni edita archivos `.parquet`, Excel ni `.md`
+    #       (texto Markdown) en el disco. (`...` = filas/columnas omitidas; el primer
+    #       número es el índice de fila de pandas desde 0, NO es una columna.)
+    #       (
+    #         df_anual,   # 3,270 filas (218 cantones x 15 años). Cifras hipotéticas:
+    #                     # (..., '0110', 2023, 3500,    0,   0.0,  'plan_2010_2023')
+    #                     # (..., '1701', 2023, 2800000, 280, 10.0, 'plan_2010_2023')
+    #                     #        |       |      |       |    |     └── ventana_tesis (o 'extension_2024') (2010..2023 vs 'extension_2024')
+    #                     #        |       |      |       |    └────── tasa_anual_100k = (homicidios/poblacion)*100000
+    #                     #        |       |      |       └─────────── homicidios del año
+    #                     #        |       |      └──────────────────── poblacion del año (NO homicidios)
+    #                     #        |       └─────────────────────────── anio
+    #                     #        └─────────────────────────────────── dpa_canton (código oficial)
+    #
+    #         df_mensual, # 39,240 filas (218 cantones x 180 meses). Misma lógica + mes:
+    #                     # (..., '0110', 2023, 1, '2023-01', 3500,    0,  0.0, 'plan_2010_2023')
+    #                     # (..., '1701', 2023, 1, '2023-01', 2800000, 28, 1.0, 'plan_2010_2023')
+    #                     #        |       |    |    |         |       |   |    └── ventana_tesis
+    #                     #        |       |    |    |         |       |   └─────── tasa mensual no anualizada
+    #                     #        |       |    |    |         |       └─────────── homicidios SOLO de ese mes
+    #                     #        |       |    |    |         └─────────────────── poblacion del año
+    #                     #        |       |    |    └───────────────────────────── periodo ('AAAA-MM')
+    #                     #        |       |    └────────────────────────────────── mes (1=enero .. 12=diciembre)
+    #                     #        |       └─────────────────────────────────────── anio
+    #                     #        └─────────────────────────────────────────────── dpa_canton
+    #       )
+    #       # Uso en Python (desempaquetado: reparte los 2 resultados en 2 variables):
+    #       # anual, mensual = _construir_paneles_tasas(df_pob, df_homi)
     # ==============================================================================
     # 1. Filtramos solo Ecuador continental (`~es_galapagos`) y años `2010..2024` (218 x 15 = 3,270 filas).
     pob_cont = (
@@ -1459,51 +1948,151 @@ def _construir_capa_continental_gpkg(
     gdf_raw: gpd.GeoDataFrame,
     dimension_221: pd.DataFrame,
 ) -> tuple[gpd.GeoDataFrame, tuple[tuple[str, str, str], ...], int, int]:
-    """Toma los 224 polígonos crudos del shapefile (`gdf_raw`, en metros `EPSG:32717`) y construye
-    la capa cartográfica continental limpia de **exactamente 218 polígonos válidos** lista para
-    guardar en GeoPackage (`.gpkg`) y cruzar 1:N con los paneles de tasas.
+    """Toma los 224 polígonos (figuras cerradas del mapa) 
+    sin limpiar de gdf_raw (en metros, proyección EPSG:32717) y 
+    arma la capa continental de 218 polígonos actuales lista para 
+    exportarse después a GeoPackage (.gpkg, formato moderno de mapa 
+    en un solo archivo) y cruzarse 1:N (1 cantón por varias filas de años o meses) 
+    con las tablas de tasas. Para finalmente obtener y devolver unas asociacioens 
+    limpias sin duplicados.
 
-    ¿Qué operaciones geométricas hace (en orden estricto)?
-    1. Repara cualquier polígono inválido de entrada con `_asegurar_poligono()` (1 caso en el shapefile real).
-    2. Descarta los 3 polígonos de Galápagos (código provincia `"20"`).
-    3. Reasigna las 3 antiguas Zonas No Delimitadas (código `"90"`) al `dpa_canton` de su cantón legal
-       (`Las Golondrinas` -> `1003`, `Manga del Cura` -> `1304`, `El Piedrero` -> `0304`).
-    4. Recodifica La Concordia de `"0808"` a `"2302"` (`PUENTE_LA_CONCORDIA`).
-    5. Ejecuta **`dissolve(by="dpa_canton")`** ("disolver"): funde geométricamente los polígonos que
-       comparten el mismo `dpa_canton` (borrando la frontera interna entre el cantón y su ex-ZND,
-       como pegar dos piezas de rompecabezas en una sola pieza continua sin huecos).
-    6. Vuelve a revisar la validez geométrica después del `dissolve` y deja solo 3 columnas livianas:
-       `("dpa_canton", "dpa_canton_shp", "geometry")` en `EPSG:32717`.
+    Qué pasos geométricos aplica (en este orden):
+    1. Revisa y repara cada figura de entrada con _asegurar_poligono() (incluidas las de
+       Galápagos antes de descartarlas).
+    2. Descarta los 3 polígonos de Galápagos (código provincial "20").
+    3. Reasigna las 3 antiguas Zonas No Delimitadas (código provincial "90", territorios
+       sin límite definitivo en el mapa base) al código de su cantón destino según tus
+       comentarios: Las Golondrinas (9001) -> 1003, Manga del Cura (9003) -> 1304 y
+       El Piedrero (9004) -> 0304.
+    4. Recodifica La Concordia de "0808" a "2302" (PUENTE_LA_CONCORDIA).
+    5. Aplica dissolve(by="dpa_canton") ("disolver": funde en una sola figura los
+       polígonos que comparten el mismo código, borrando el borde interno entre el cantón
+       y su antigua zona sin límite, como pegar dos piezas de rompecabezas).
+    6. Vuelve a revisar la validez geométrica tras fundir y deja solo las 3 columnas de
+       COLUMNAS_GPKG ("dpa_canton", "dpa_canton_shp", "geometry") en EPSG:32717.
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_construir_capa_continental_gpkg(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_construir_capa_continental_gpkg(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `gdf_raw`: (`GeoDataFrame` crudo de 224 filas devuelto por `_cargar_catalogo_dpa_shapefile`).
-    # - `dimension_221`: tabla maestra de 221 cantones devuelta por `_leer_poblacion_excel`.
-    # - `geometrias_reparadas_entrada` / `geometrias_reparadas_post_dissolve`: contadores para el reporte
-    #   que documentan cuántos polígonos hubo que reparar antes y después del `dissolve`.
-    # - `lookup_cont`: (`lookup` = tabla de consulta rápida) diccionario `(provincia, canton) -> dpa_canton`
-    #   solo de los 218 cantones continentales, usado para saber el `dpa_canton` destino de cada ex-ZND.
-    # - `ex_znd_disueltas`: lista de tuplas `(codigo_90xx, nombre_znd, dpa_canton_destino)` para trazabilidad.
-    # - `conservar_fila`: lista de `True`/`False` del mismo largo que `gdf`; es `False` en las 3 filas de
-    #   Galápagos (se descartan) y `True` en las 221 filas restantes (218 continentales + 3 ex-ZND).
-    # - `dissolve(by="dpa_canton", as_index=False)`: función de `geopandas` que agrupa por `dpa_canton` y
-    #   fusiona las geometrías del mismo grupo. Al pasar solo `["dpa_canton", "geometry"]`, evitamos que
-    #   `dissolve` mezcle por error columnas viejas `DPA_*` del shapefile.
-    # - `COLUMNAS_GPKG`: constante global `("dpa_canton", "dpa_canton_shp", "geometry")`.
     #
-    # EJEMPLO DE EJECUCIÓN:
-    #   1. LO QUE ENTRA:
-    #      `gdf_raw` (224 polígonos en `EPSG:32717`: 218 cont. + 3 Galápagos + 3 ex-ZND `9001`/`9003`/`9004`).
-    #   2. QUÉ HACE PASO A PASO:
-    #      - Repara 1 polígono inválido de entrada (`make_valid`).
-    #      - Elimina los 3 de Galápagos -> quedan 221 polígonos.
-    #      - Etiqueta `9001` como `1003`, `9003` como `1304`, `9004` como `0304`, y `0808` como `2302`.
-    #      - `dissolve(by="dpa_canton")` fusiona las 3 parejas -> 221 - 3 = **218 polígonos continentales**.
-    #      - Pega la columna `dpa_canton_shp` (`"0808"` para `2302`; igual a `dpa_canton` en los otros 217).
-    #   3. LO QUE DEVUELVE:
-    #      `(gdf_final [218 polígonos EPSG:32717], ex_znd_disueltas [3 tuplas], 1, 0)`.
+    # A. GLOSARIO COMPACTO (origen, traducción/significado y por qué existe):
+    #
+    # - `gdf_raw`: parámetro de entrada tipo `gpd.GeoDataFrame` (tabla espacial con
+    #   columna de dibujos de mapa de la librería `GeoPandas`, alias `gpd`); `raw` =
+    #   "en crudo" (los 224 polígonos originales devueltos por `_cargar_catalogo_dpa_shapefile`,
+    #   en proyección `EPSG:32717` = código estándar del catálogo EPSG, European Petroleum
+    #   Survey Group, en metros para UTM zona 17 sur —Universal Transverse Mercator—);
+    #   aporta las geometrías intactas que aquí se limpian y fusionan.
+    # - `dimension_221`: parámetro tipo `pd.DataFrame` (tabla de filas y columnas de
+    #   `pandas`, alias `pd`) devuelto por `_leer_poblacion_excel` con los 221 cantones;
+    #   aporta el código oficial y el rastro histórico `dpa_canton_shp` de cada cantón.
+    # - `CRS` (`gdf_raw.crs`) y `EPSG_SALIDA`: `CRS` = Coordinate Reference System
+    #   (sistema de referencia de coordenadas); `EPSG_SALIDA` es la constante global
+    #   esperada (`32717`); si el mapa llega sin CRS o en otro sistema (`!=`, distinto
+    #   de), detiene la función con `ValueError` (error de valor inválido).
+    # - `geometrias_reparadas_entrada` y `geometrias_reparadas_post_dissolve`: dos
+    #   contadores enteros (`int`) que cuentan cuántas figuras cumplieron
+    #   `necesita_reparar` (`is None` = vacía/inexistente, `is_empty` = sin dibujo,
+    #   `not is_valid` = borde roto o cruzado, o `geom_type not in {"Polygon", "MultiPolygon"}`,
+    #   donde `Polygon` es un contorno cerrado y `MultiPolygon` agrupa varios contornos
+    #   del mismo cantón, `not in` = no está dentro de, `{...}` = conjunto `set` sin
+    #   repetidos) antes y después de disolver; sirven para documentar reparaciones.
+    # - `geoms_limpias`, `geoms_post` y `BaseGeometry`: listas (`list` entre corchetes)
+    #   con las figuras devueltas por `_asegurar_poligono(geom)` (`BaseGeometry` es el
+    #   tipo general de la librería geométrica `Shapely` para cualquier figura de mapa);
+    #   se cargan de vuelta en el mapa con `.set_geometry(..., crs=gdf_raw.crs)`.
+    # - `dim_cont` y `lookup_cont`: `dim_cont` filtra `dimension_221` quitando Galápagos
+    #   con `~` (operador "NO" que invierte verdadero/falso) y `.copy()` (copia aparte);
+    #   `lookup_cont` (`lookup` = tabla de consulta rápida, `cont` = continental) es un
+    #   `dict` (diccionario clave -> valor) `(provincia, canton) -> dpa_canton` armado
+    #   con `.itertuples(index=False)` (recorre filas sin el número de fila); sirve para
+    #   encontrar al instante el código destino de cada antigua zona no delimitada.
+    # - `dpa_provin_lista`, `dpa_canton_lista`, `canton_norm_lista`: tres `list` locales
+    #   que formatean códigos a 2 y 4 dígitos con ceros a la izquierda y reparan nombres
+    #   sucios (`reparar_shp=True` corrige la Ñ dañada `Ð -> N` en `DPA_DESCAN`, columna
+    #   del shapefile = mapa digital `.shp`, de *shape* = "forma"); `DPA` = División
+    #   Político-Administrativa (códigos oficiales de provincias y cantones del Ecuador).
+    # - `ex_znd_disueltas`, `dpa_asignado`, `conservar_fila` y `zip(...)`: tres listas
+    #   construidas al recorrer en paralelo las 3 listas anteriores usando `zip` (las
+    #   empareja elemento a elemento, como cerrar una cremallera); `ex_znd_disueltas`
+    #   guarda tríos `(codigo_90xx, nombre_znd, dpa_canton_destino)` (`ZND` = Zona No
+    #   Delimitada), `dpa_asignado` guarda el código final para disolver y `conservar_fila`
+    #   guarda `bool` (`True` verdadero / `False` falso: `False` solo en las 3 filas de
+    #   Galápagos). `continue` salta el resto de la vuelta del ciclo para ir a la siguiente.
+    # - `_sustento` y `MAPEO_ZONAS_NO_DELIMITADAS_SHP`: constante global con 3 datos por
+    #   antigua zona `(provincia, canton, texto_legal)`; el guion bajo `_` delante de
+    #   `_sustento` es una convención de Python para avisar que ese tercer dato se
+    #   recibe pero no se usa en esta función.
+    # - `gdf_filtrado` y `gdf_disuelto` (`.dissolve(by="dpa_canton", as_index=False)`):
+    #   primero se dejan solo `["dpa_canton", "geometry"]` para no mezclar columnas
+    #   viejas `DPA_*`; luego `.dissolve` (`by` = "por", `as_index=False` = deja
+    #   `dpa_canton` como columna normal y no como etiqueta de fila) fusiona las figuras
+    #   que comparten código, bajando de 221 a 218 polígonos.
+    # - `puente_shp` y `.merge(..., how="left", validate="one_to_one")`: cruce (parecido
+    #   a BUSCARV de Excel) que pega `dpa_canton_shp` (`"0808"` en La Concordia, igual
+    #   al código actual en los otros 217); `how="left"` (unión izquierda: conserva los
+    #   218 polígonos) y `validate="one_to_one"` (candado "uno a uno": frena si algún
+    #   lado repite códigos).
+    # - `COLUMNAS_GPKG` y `gdf_final`: constante global `("dpa_canton", "dpa_canton_shp",
+    #   "geometry")` (tipo `tuple` = lista fija); `gdf_final` es el `GeoDataFrame` limpio
+    #   de 218 polígonos convertido a `string` (texto), ordenado con `.sort_values(...)`,
+    #   renumerado desde 0 con `.reset_index(drop=True)` (`drop=True` descarta el índice
+    #   viejo) y reenvuelto con `gpd.GeoDataFrame(..., geometry="geometry", crs=gdf_raw.crs)`
+    #   para garantizar qué columna es el mapa y cuál es su proyección.
+    #
+    # B. EJEMPLO MAESTRO (muestra ilustrativa; coordenadas `(x y, ...)` y orden de filas
+    #    ficticios porque no se lee el archivo real; los códigos `9001->1003`, `9003->1304`,
+    #    `9004->0304`, `0808->2302` y los conteos `224 -> 218`, `1`, `0` vienen de tus notas):
+    #
+    #    1. LO QUE ENTRA (ya en RAM = memoria temporal de trabajo; NO lee del disco):
+    #       - `gdf_raw` (224 polígonos en EPSG:32717):
+    #           * 218 cantones continentales (incluye La Concordia con código `'0808'`
+    #             y los cantones destino `'0304'`, `'1003'`, `'1304'`).
+    #           * 3 cantones de Galápagos (provincia `'20'`, ej. `'2001'`).
+    #           * 3 antiguas Zonas No Delimitadas: `'9001'` (Las Golondrinas),
+    #             `'9003'` (Manga del Cura) y `'9004'` (El Piedrero).
+    #       - `dimension_221` (221 filas en RAM, donde `'2302'` trae `dpa_canton_shp='0808'`).
+    #
+    #    2. QUÉ PASA PASO A PASO (todo en RAM):
+    #       - Paso 1: revisa las 224 figuras; repara 1 inválida (sube contador a `1`).
+    #       - Paso 2: recorre las 224 filas y etiqueta `dpa_asignado` y `conservar_fila`:
+    #           * `'2001'` (Galápagos)       -> `conservar_fila = False` (se descarta)
+    #           * `'9001'` (Las Golondrinas) -> `dpa_asignado = '1003'`, `True`
+    #           * `'9003'` (Manga del Cura)  -> `dpa_asignado = '1304'`, `True`
+    #           * `'9004'` (El Piedrero)     -> `dpa_asignado = '0304'`, `True`
+    #           * `'0808'` (La Concordia)    -> `dpa_asignado = '2302'`, `True`
+    #           * Resto (217 cantones)       -> conserva su código, `True`
+    #       - Paso 3: filtra los 3 de Galápagos (quedan 221) y ejecuta `dissolve(by="dpa_canton")`:
+    #           * `'0304'` + `'9004'` -> 1 solo polígono `'0304'`
+    #           * `'1003'` + `'9001'` -> 1 solo polígono `'1003'`
+    #           * `'1304'` + `'9003'` -> 1 solo polígono `'1304'`
+    #           Total: `221 - 3 = 218` polígonos continentales.
+    #       - Paso 4: vuelve a revisar validez geométrica tras fundir (0 reparaciones aquí),
+    #         pega `dpa_canton_shp` (`'0808'` para `'2302'`, igual al código en los otros 217),
+    #         ordena por `dpa_canton` y renumera índices desde 0.
+    #
+    #    3. APROXIMADO VISUAL DE LO QUE DEVUELVE (1 `tuple` con 4 objetos en RAM):
+    #       Nota: esto es solo un aproximado para imaginar la salida; el `GeoDataFrame`
+    #       real dentro de Python es más completo (218 filas, vértices exactos, índices
+    #       propios y CRS EPSG:32717). NO guarda ni edita archivos `.gpkg`, `.shp`, Excel
+    #       ni `.md` (texto Markdown) en el disco. (`...` = filas omitidas; el primer
+    #       número es el índice de fila desde 0, NO es una columna.)
+    #       (
+    #         gdf_final,       # GeoDataFrame: 218 filas x 3 cols (EPSG:32717):
+    #                          # [ (0,   '0101', '0101', POLYGON((x y, ...))),
+    #                          #   (..., '1003', '1003', POLYGON((x y, ...))), # ya con 9001 fundida
+    #                          #   (..., '2302', '0808', POLYGON((x y, ...))), ... ]
+    #
+    #         ex_znd_disueltas,# tuple fija de 3 tuplas (codigo_90xx, nombre, destino):
+    #                          # ( ('9001', 'LAS GOLONDRINAS', '1003'), #'9001' ('LAS GOLONDRINAS') → se integra en '1003' (Cotacachi, Imbabura).
+    #                          #   ('9003', 'MANGA DEL CURA',  '1304'),
+    #                          #   ('9004', 'EL PIEDRERO',     '0304') )
+    #
+    #         1,               # int: geometrias_reparadas_entrada (cifra de tus comentarios)
+    #         0,               # int: geometrias_reparadas_post_dissolve
+    #       )
+    #       # Uso en Python (desempaquetado: reparte los 4 objetos en 4 variables):
+    #       # gdf_cont, znd_ok, rep_in, rep_post = _construir_capa_continental_gpkg(gdf_raw, dim_221)
     # ==============================================================================
     if gdf_raw.crs is None or gdf_raw.crs.to_epsg() != EPSG_SALIDA:
         epsg_detectado = gdf_raw.crs.to_epsg() if gdf_raw.crs is not None else None
@@ -1862,34 +2451,152 @@ def _renderizar_reporte_verificacion(
     output_dir: Path,
     report_path: Path,
 ) -> str:
-    """Construye en memoria el texto completo del reporte de verificación en formato Markdown
-    (`reports/eda/verificacion_poblacion_tasas.md`).
+    """Compuerta final de control de calidad en memoria RAM 
+    (memoria temporal de trabajo): comprueba que las 4 tablas construidas 
+    encajen entre sí antes de guardar ningún archivo en el disco duro. 
+    Si falla al menos una regla, lanza un ValueError (error de valor inválido) 
+    con la lista de fallos detectados y frena el proceso para no guardar archivos dañados.
 
-    ¿Por qué es "determinista byte a byte"?
-    A propósito NO incluye la fecha ni la hora en que corriste el script, ni rutas locales como
-    `C:\\Users\\usuario\\...`. Así, si ejecutas el pipeline hoy y otra vez mañana sobre los mismos
-    datos, el archivo `.md` generado tiene EXACTAMENTE los mismos bytes (mismo hash SHA-256) y no
-    ensucia `git diff` con cambios falsos.
+    Por qué NO usa `assert` sino `if ...: errores.append(...)`:
+    1. En Python, al ejecutar en modo optimizado (`python -O`), el compilador omite las
+       instrucciones `assert`, mientras que `if` + `ValueError` siempre permanecen activos.
+    2. Un `assert` se detiene en el primer fallo; acumular mensajes en la lista `errores`
+       permite ver varios problemas juntos (salvo si falta una columna o hay llaves
+       duplicadas en el panel anual, casos que interrumpen antes con KeyError o MergeError).
+
+    Qué 10 reglas (invariantes: condiciones que nunca deben romperse) comprueba:
+    1. Cantidades exactas de filas (cardinalidades: 5,746; 3,270; 39,240 y 218).
+    2. Nombres y orden exacto de columnas, y 0 valores vacíos en las 4 tablas.
+    3. 0 filas duplicadas en la llave primaria (combinación única identificadora) de cada tabla.
+    4. Toda población > 0, homicidios >= 0 y tasas >= 0.
+    5. Conservación exacta de homicidios: sum(anual) == sum(mensual) == len(df_homi_homologado)
+       (38,565 según las notas de tus comentarios).
+    6. Cierre aditivo mensual vs. anual: para cada cantón y año, la diferencia máxima entre
+       sumar las 12 tasas mensuales y la tasa anual no supera TOLERANCIA_ADITIVA_TASAS (1e-9).
+    7. Exactamente los mismos 218 códigos dpa_canton en población continental, anual,
+       mensual y capa espacial.
+    8. Los 218 códigos puente dpa_canton_shp existen dentro del catálogo del shapefile original.
+    9. Proyección cartográfica (CRS) de gdf_continental igual a EPSG:32717.
+    10. Todas las geometrías son válidas, no vacías y de tipo Polygon o MultiPolygon.
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_renderizar_reporte_verificacion(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_validar_invariantes_cruzados(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `renderizar`: ("dibujar/formatear") convertir nuestras tablas y métricas en texto Markdown legible.
-    # - `anios_control`: tupla `(2010, 2022, 2023, 2024, 2035)` elegida a propósito para mostrar
-    #   inicio, fin de estimaciones, inicio de proyecciones, extensión 2024 y horizonte final INEC.
-    # - `f"{tot_nac:,}"`: el `:,` en una f-string de Python añade separadores de miles (`14883661` -> `"14,883,661"`).
-    # - `f"{tasa_nac:.2f}"`: el `:.2f` redondea el número decimal a exactamente 2 decimales (`44.689...` -> `"44.69"`).
-    # - `f"{validacion.max_error_aditivo_tasas:.3e}"`: notación científica con 3 decimales (`"5.684e-14"`).
-    # - `*reglas_filas` / `*znd_filas` / `*pob_control_filas` / `*anual_filas`: el asterisco `*`
-    #   desempaqueta cada lista de renglones dentro de la lista maestra `lineas`.
     #
-    # EJEMPLO DE EJECUCIÓN:
-    #   - Entra: los 4 DataFrames/GeoDataFrame ya validados + `ResumenValidacion` + las 5 rutas.
-    #   - Devuelve: un único `str` de ~104 líneas con 8 secciones numeradas (Fuentes, Matriz PASS/FAIL,
-    #     Esquemas, Homologación, Totales población, 5 cantones sin homicidios, Serie anual 2010-2024
-    #     y Notas metodológicas), listo para escribirlo en disco.
-    # ==============================================================================
+    # A. GLOSARIO COMPACTO (origen, traducción/significado y por qué existe):
+    #
+    # - `df_poblacion`, `df_tasas_anual`, `df_tasas_mensual`, `gdf_continental`: los 4
+    #   productos recién armados en las Etapas 1 y 2 (3 `pd.DataFrame`, tablas de pandas,
+    #   y 1 `gpd.GeoDataFrame`, tabla con dibujos de mapa de GeoPandas); todavía viven
+    #   solo en RAM, y aquí se auditan antes de escribirse al disco.
+    # - `df_homi_homologado` y `catalogo_dpa_shp`: tablas de referencia de la Etapa 1;
+    #   sirven como "testigo" para comprobar que no se perdió ningún homicidio ni se
+    #   inventó ningún código histórico del shapefile (mapa digital `.shp`).
+    # - `*` (asterisco solo en la firma de la función): separador de Python que obliga a
+    #   pasar por nombre (no por posición) los 5 parámetros que vienen después; evita
+    #   confundir números enteros parecidos como `geometrias_reparadas_entrada` y
+    #   `homicidios_la_concordia`. Esos 5 datos no se validan aquí: solo se reenvían.
+    # - `ResumenValidacion`: clase/estructura de salida (definida fuera de este bloque)
+    #   que empaqueta en un solo objeto con campos nombrados todas las métricas y listas
+    #   de auditoría devueltas cuando las 10 reglas pasan.
+    # - `errores`: lista local (`list[str]`, textos entre corchetes) que empieza vacía
+    #   y recoge cada fallo con `.append(...)` (añadir al final); al terminar las 10
+    #   reglas, `if errores: raise ValueError(...)` une todos los textos con saltos de
+    #   línea (`"\n- ".join(errores)`) y detiene el script.
+    # - `cardinalidad` (`n_anios_pob`, `n_anios_tasas`, `esperado_*`): cantidad exacta de
+    #   filas esperada (`+ 1` incluye ambos extremos: 2035 - 2010 + 1 = 26 años;
+    #   2024 - 2010 + 1 = 15 años); `len(...)` cuenta filas y `!=` significa "distinto de".
+    # - `tuple(df_obj.columns) != cols_esp` y `.isna().sum().sum()`: `tuple(...)`
+    #   congela los nombres de columnas en orden para verificar que coincidan exactamente
+    #   (tanto nombres como posición); el primer `.sum()` suma vacíos por columna y el
+    #   segundo suma todas las columnas en un único entero total.
+    # - `.duplicated(subset=llave).sum()`: marca como verdadero toda fila cuya combinación
+    #   de columnas clave (`llave`, ej. `["dpa_canton", "anio"]`) ya apareció antes, y
+    #   cuenta cuántas repeticiones hubo (debe ser 0).
+    # - `bool((...).any())`: `.any()` pregunta si "al menos una" fila cumple una condición
+    #   de error (como población `<= 0` o tasa `< 0`); `bool(...)` fuerza el resultado a
+    #   un `True` (verdadero) o `False` (falso) simple de Python.
+    # - `total_homi_raw`, `total_homi_anual`, `total_homi_mensual`: tres enteros (`int`)
+    #   que comparan el total original de filas (`raw` = crudo ya homologado) contra la
+    #   suma de homicidios en el panel anual y en el panel mensual.
+    # - `cierre_mensual` y `.agg(...)`: tabla agrupada por `(dpa_canton, anio)` usando
+    #   `.groupby(..., observed=True)` y `.agg(...)` (`aggregate` = resumir varias
+    #   columnas a la vez: suma `homicidios` y suma `tasa_mensual_no_anualizada_100k`).
+    # - `comparacion` con `how="outer"` y `validate="one_to_one"`: unión externa completa
+    #   (`outer` = conserva claves de ambos lados aunque falten en uno, dejando `NaN` para
+    #   atraparlo con `.isna().any().any()`) y candado `one_to_one` ("uno a uno": verifica
+    #   que no haya claves duplicadas en ninguno de los dos lados).
+    # - `max_error_aditivo` y `TOLERANCIA_ADITIVA_TASAS`: mayor diferencia absoluta
+    #   (`.abs()` quita el signo negativo; `.max()` toma el máximo) entre la suma de las
+    #   12 tasas mensuales y la tasa anual en las 3,270 parejas `(cantón, año)`, frente al
+    #   límite permitido (`1e-9` = `0.0000000010`, es decir `10` elevado a `-9`). En tu
+    #   comentario real figura `5.684e-14`, unas 17,593 veces menor que `1e-9`.
+    # - `set(...)`, `==` encadenado y `codigos_shp - catalogo_shp_set`: un `set` es un
+    #   conjunto sin repetidos ni orden; `a == b == c == d` comprueba que los 4 conjuntos
+    #   tengan exactamente los mismos 218 códigos `dpa_canton` (`DPA` = División
+    #   Político-Administrativa), y la resta de conjuntos `-` devuelve los códigos que
+    #   estén en `codigos_shp` pero falten en `catalogo_shp_set`.
+    # - `CRS`, `EPSG_SALIDA`, `.is_valid.all()`, `.is_empty`, `.geom_type.isin(...)`:
+    #   `CRS` = sistema de referencia de coordenadas (proyección esperada `EPSG:32717` en
+    #   metros); `.all()` exige que *todas* las filas cumplan (sin excepción) que el borde
+    #   sea válido, no vacío y sea `Polygon` (contorno) o `MultiPolygon` (varios contornos
+    #   del mismo cantón). `~` invierte verdadero/falso (no vacío).
+    # - `totales_canton`, `sin_homi_df`, `cantones_sin_homicidios`: solo se calculan si
+    #   `errores` quedó vacío; suman los 15 años por cantón, filtran donde `homicidios == 0`,
+    #   ordenan por `dpa_canton` y recorren filas con `.itertuples(index=False)` para armar
+    #   una `tuple` (tupla fija) de textos `"CODIGO - PROVINCIA / CANTON"`.
+    #
+    # B. EJEMPLO MAESTRO (cifras `38,565`, `5.684e-14` y los 5 nombres de cantones
+    #    provienen de tus comentarios; `193`, `1`, `0` provienen de tus bloques anteriores;
+    #    el resto es solo ilustrativo porque no se leen tus archivos reales):
+    #
+    #    1. LO QUE ENTRA (todo ya en RAM; NO lee ningún archivo del disco):
+    #       - Tablas: `df_poblacion` (5,746 filas), `df_tasas_anual` (3,270 filas),
+    #         `df_tasas_mensual` (39,240 filas), `gdf_continental` (218 polígonos).
+    #       - Referencias: `df_homi_homologado` (38,565 filas) y `catalogo_dpa_shp`.
+    #       - Por nombre (después de `*`): `reglas_excel_aplicadas` (6 tuplas),
+    #         `ex_znd_disueltas` (3 tuplas), `geometrias_reparadas_entrada=1`,
+    #         `geometrias_reparadas_post_dissolve=0`, `homicidios_la_concordia=193`.
+    #
+    #    2. QUÉ PASA PASO A PASO (dos caminos posibles, todo en RAM):
+    #       - Camino A (todo cuadra):
+    #         * Reglas 1-4: 5,746 / 3,270 / 39,240 / 218 filas, columnas exactas, 0 nulos,
+    #           0 duplicados, poblaciones > 0, homicidios y tasas >= 0.
+    #         * Regla 5: 38,565 == 38,565 == 38,565.
+    #         * Regla 6: mayor diferencia |suma_12_meses - tasa_anual| = 5.684e-14 <= 1e-9.
+    #         * Reglas 7-10: mismos 218 códigos `dpa_canton`, los 218 `dpa_canton_shp`
+    #           presentes en el catálogo, CRS EPSG:32717 y 218 polígonos válidos.
+    #         * Calcula `cantones_sin_homicidios` (5 cantones según tu comentario).
+    #       - Camino B (ejemplo si fallan 2 reglas: faltan 1 fila anual y sobra 1 homicidio):
+    #         * Regla 1 añade: "Cardinalidad df_tasas_anual invalida: 3269 != 3270."
+    #         * Regla 5 añade: "Conservacion anual rota: sum(anual)=38566 != homicidios=38565."
+    #         * Al llegar a `if errores:`, lanza ValueError con ambos mensajes juntos y
+    #           frena el programa antes de que otra etapa guarde archivos en el disco.
+    #
+    #    3. APROXIMADO VISUAL DE LO QUE DEVUELVE (Camino A, solo en RAM):
+    #       Nota: esto es solo un aproximado; `ResumenValidacion` real incluye completos
+    #       todos los campos que le pasa el `return`. NO crea, edita ni borra archivos
+    #       `.parquet`, `.gpkg`, Excel ni `.md` (Markdown) en el disco. (`...` = omitido.)
+    #
+    #       ResumenValidacion(
+    #         total_homicidios=38565,
+    #         max_error_aditivo_tasas=5.684e-14,          # ~17,593 veces menor que 1e-9
+    #         cantones_sin_homicidios=(
+    #           '0110 - AZUAY / ONA',                     # sin tilde si viene normalizado
+    #           # ... (los otros 4 cantones de tu comentario: San Pedro de Huaca,
+    #           #      Penipe, Marcabelí y Quero, con su código real DPA)
+    #         ),
+    #         reglas_excel_aplicadas=(...),               # tupla de 6 tríos (reenviada)
+    #         ex_znd_disueltas=(...),                     # tupla de 3 tríos (reenviada)
+    #         geometrias_reparadas_entrada=1,             # int (reenviado)
+    #         geometrias_reparadas_post_dissolve=0,       # int (reenviado)
+    #         homicidios_la_concordia=193,                # int (reenviado)
+    #       )
+    #       # Uso en Python:
+    #       # resumen = _validar_invariantes_cruzados(df_pob, df_anual, df_mensual, gdf_cont,
+    #       #                                         df_homi, cat_shp,
+    #       #                                         reglas_excel_aplicadas=reglas, ...)
+
     anios_control = (2010, 2022, 2023, 2024, 2035)
     pob_control_filas: list[str] = []
     for anio in anios_control:
@@ -2021,16 +2728,56 @@ def _renderizar_reporte_verificacion(
 
 
 def _ruta_temporal(dest: Path) -> Path:
-    """Inventa un nombre de archivo temporal "hermano" (en la misma carpeta que `dest`)
-    conservando exactamente la misma extensión final (`.gpkg`, `.parquet` o `.md`).
+    """Construye y devuelve una ruta temporal en la misma carpeta que `dest`
+    (no crea ni modifica ningún archivo en disco), conservando la extensión final
+    (`.gpkg`, `.parquet` o `.md`).
 
-    ¿Por qué conservar la extensión y poner `os.getpid()`?
-    - `dest.stem`: (`stem` = tallo/raíz del nombre, sin extensión; en `mapa.gpkg`, `stem` es `"mapa"`).
-    - `dest.suffix`: (`suffix` = sufijo/extensión; en `mapa.gpkg`, `suffix` es `".gpkg"`).
-    - `os.getpid()`: (`get` + `pid` = Process ID, número único que Windows asigna a esta ejecución)
-      evita choques si se corren dos scripts a la vez.
-    - Mantener `.gpkg` al final evita que la librería GDAL/pyogrio lance advertencias al escribir el temporal.
+    Piezas que arma la ruta:
+    - `dest.parent`: carpeta contenedora (literal: "padre"); deja el temporal como
+      archivo "hermano" junto al destino final.
+    - `dest.stem`: nombre del archivo sin la última extensión (literal: "tallo");
+      en `mapa.gpkg` vale `"mapa"` (en `archivo.tar.gz` valdría `"archivo.tar"`).
+    - `tmp`: abreviatura de "temporal".
+    - `os.getpid()`: número entero del proceso actual asignado por el sistema
+      operativo (`get` = obtener, `pid` = Process ID); evita colisiones entre dos
+      ejecuciones distintas corriendo al mismo tiempo (no entre hilos del mismo
+      proceso, y el sistema operativo puede reutilizarlo cuando el proceso termina).
+    - `dest.suffix`: última extensión con su punto (literal: "sufijo"); en
+      `mapa.gpkg` vale `".gpkg"`. Conservarla permite que `pyogrio` infiera el
+      driver `GPKG` y evita el `RuntimeWarning` de GDAL sobre la extensión.
+
+    Nota: el punto inicial (`.`) oculta el archivo en Linux/Unix; en Windows no
+    lo oculta por sí solo (requiere el atributo Hidden), solo sirve para marcarlo
+    visualmente. Solo devuelve un objeto `Path` en RAM.
     """
+    # ==============================================================================
+    # EJEMPLO MAESTRO (ruta y PID inventados para entender rápido)
+    # ==============================================================================
+    # 1. ENTRA (en RAM):
+    #    dest = Path("data/processed/mapa.gpkg")  # Path ("camino"): objeto de ruta
+    #    os.getpid() -> 12345                     # PID inventado de esta corrida
+    #
+    # 2. QUÉ PASA (desarma la ruta y arma el nombre temporal):
+    #    dest.parent  -> Path("data/processed")   # parent ("padre"): misma carpeta
+    #    dest.stem    -> "mapa"                   # stem ("tallo"): nombre sin extensión
+    #    "tmp"                                    # temporary ("temporal"): archivo de paso
+    #    os.getpid()  -> "12345"                  # get (obtener) + pid (Process ID = id del proceso)
+    #    dest.suffix  -> ".gpkg"                  # suffix ("sufijo"): misma extensión final
+    #
+    #    Nombre armado: ".mapa.tmp.12345.gpkg"
+    #    (si corre otro script a la vez con PID 98765, saldría ".mapa.tmp.98765.gpkg")
+    #
+    # 3. QUÉ DEVUELVE (RAM vs. disco):
+    #    - RAM:   Path("data/processed/.mapa.tmp.12345.gpkg")
+    #             (en Windows se imprime con `\`: data\processed\.mapa.tmp.12345.gpkg)
+    #    - Disco: NADA. Solo inventa el nombre; no crea, edita ni borra archivos.
+    #
+    # Uso rápido:
+    #   tmp = _ruta_temporal(Path("data/processed/mapa.gpkg"))
+    #   # Con otras extensiones hace lo mismo:
+    #   #   datos.parquet -> .datos.tmp.12345.parquet
+    #   #   reporte.md    -> .reporte.tmp.12345.md
+    # ==============================================================================
     return dest.parent / f".{dest.stem}.tmp.{os.getpid()}{dest.suffix}"
 
 
@@ -2039,33 +2786,113 @@ def _escribir_artefactos(
     output_dir: Path,
     report_path: Path,
 ) -> None:
-    """Guarda en disco los 5 archivos finales (1 GeoPackage + 3 Parquet + 1 Markdown)
-    usando una estrategia de "borrador temporal + reemplazo seguro".
+    """Crea las carpetas si faltan y guarda en disco los 5 archivos finales
+    (1 GeoPackage + 3 Parquet + 1 Markdown) usando "borrador temporal + reemplazo seguro".
+    No modifica las variables de entrada en memoria RAM y devuelve `None` ("nada").
 
-    Analogía sencilla (¿por qué no escribimos directo sobre los archivos reales?):
-    Imagina que estás pasando en limpio un examen y se va la luz a la mitad: si borrabas la hoja
-    original antes de terminar, pierdes todo. Por eso primero escribimos los 5 archivos completos
-    en copias temporales ocultas (`.archivo.tmp.1234.parquet`). SOLO cuando los 5 borradores
-    terminaron bien, los movemos a su sitio definitivo con `os.replace(...)`, empezando por el
-    `.gpkg` (porque si el usuario lo tiene abierto en QGIS, Windows bloqueará ese primer paso
-    y abortaremos ANTES de tocar los otros 4 archivos). En `finally`, si sobró algún temporal,
-    se borra con `.unlink()` para no dejar basura en la carpeta.
+    Por qué no escribe directo sobre los archivos reales:
+    Si se va la luz o falla una escritura a la mitad, perderías o dañarías el archivo
+    anterior. Por eso primero guarda los 5 archivos completos en borradores temporales
+    (`.archivo.tmp.12345.ext`, junto a cada destino). Solo cuando los 5 borradores
+    terminan bien, reemplaza cada archivo definitivo con `os.replace(...)`, empezando
+    por el `.gpkg` (`pares[0]`): si está abierto en QGIS y Windows lo bloquea, aborta
+    antes de tocar los otros 4. (Ojo: si el bloqueo ocurre en el archivo 2..4, los
+    anteriores ya se habrán actualizado.) En `finally`, borra cualquier borrador
+    sobrante con `.unlink()`.
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_escribir_artefactos(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_escribir_artefactos(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `resultado`: objeto `ResultadoUnidadesEspaciales` ya validado por Etapa 3.
-    # - `output_dir`: carpeta destino (`data/processed/fase6a` por defecto); `.mkdir(parents=True, exist_ok=True)`
-    #   crea la carpeta (y las carpetas padre faltantes) sin dar error si ya existe.
-    # - `report_path`: ruta del Markdown (`reports/eda/verificacion_poblacion_tasas.md`).
-    # - `pares`: lista de 5 parejas `(ruta_temporal, ruta_definitiva)`, con el `.gpkg` en la posición `0`.
-    # - `compression="snappy"`: compresión ultrarrápida estándar de Parquet (reduce tamaño sin frenar lectura).
-    # - `os.replace(tmp_path, dest_path)`: operación atómica del sistema operativo que reemplaza `dest_path`
-    #   por `tmp_path` en un solo paso.
-    # - `raise PermissionError(...) from exc`: relanza el error indicando la ruta exacta bloqueada,
-    #   conservando con `from exc` la pista técnica del error original de Windows.
-    # - `tmp_path.unlink()`: (`unlink` = desvincular/borrar) elimina el archivo temporal sobrante si falló algo.
+    #
+    # A. GLOSARIO COMPACTO (traducción literal, significado en contexto y función):
+    #
+    # - `-> None`: ("ninguno/nada"); indica que la función no devuelve un resultado
+    #   por `return`, sino que su trabajo es escribir en disco (efecto secundario).
+    # - `resultado`: objeto `ResultadoUnidadesEspaciales` ya validado en la Etapa 3;
+    #   solo se LEE (no se altera en RAM) para extraer las 4 tablas y el texto Markdown.
+    # - `output_dir` y `report_path`: objetos `Path` (ruta de carpeta/archivo);
+    #   `output` + `dir` = "carpeta de salida", `report` + `path` = "ruta del reporte".
+    # - `.mkdir(parents=True, exist_ok=True)`: `mkdir` (make directory = "crear
+    #   carpeta"); `parents=True` ("padres = verdadero", crea carpetas intermedias
+    #   que falten) y `exist_ok=True` ("si existe, bien", no falla si ya es una carpeta;
+    #   si fuera un archivo normal con ese nombre, sí lanza FileExistsError).
+    # - `pares` y `temporales`: `pares` es una lista de 5 tuplas `(ruta_temporal,
+    #   ruta_definitiva)` con el `.gpkg` en `pares[0]`; `temporales` extrae solo las
+    #   5 rutas temporales (el guion bajo `_` descarta el segundo valor de cada tupla).
+    # - `try` / `except` / `finally`: bloque de manejo de errores ("intenta" / "excepto
+    #   si falla" / "finalmente"). Todo lo que esté en `finally` se ejecuta SIEMPRE,
+    #   haya funcionado bien o haya saltado un error.
+    # - `.to_file(..., layer=..., driver="GPKG", index=False)`: ("a archivo"); escribe
+    #   el GeoDataFrame en disco (usa `pyogrio` por defecto si está instalado). `layer`
+    #   = "capa", `driver="GPKG"` = controlador de formato GeoPackage, `index=False` =
+    #   no guarda la numeración 0, 1, 2... de filas como columna extra.
+    # - `.to_parquet(..., engine="pyarrow", compression="snappy", index=False)`:
+    #   ("a Parquet"); `engine` ("motor" = librería que escribe el archivo binario),
+    #   `compression="snappy"` (literal: "rápido/ágil", compresor creado por Google
+    #   que prioriza velocidad de lectura/escritura sobre el menor tamaño posible).
+    # - `.write_text(..., encoding="utf-8", newline="\n")`: ("escribir texto");
+    #   `encoding="utf-8"` (codificación estándar para conservar tildes y ñ),
+    #   `newline="\n"` (salto de línea uniforme tipo Unix, sin `\r\n` de Windows).
+    # - `os.replace(tmp_path, dest_path)`: ("reemplazar"); mueve `tmp_path` sobre
+    #   `dest_path` de forma atómica (todo o nada para ESE archivo, al estar en la
+    #   misma carpeta/disco), sobrescribiendo el archivo anterior si existía.
+    # - `PermissionError as exc` y `raise ... from exc`: ("error de permiso como
+    #   excepción"); relanza el fallo indicando la ruta exacta bloqueada y `from exc`
+    #   ("desde exc") conserva la causa técnica original del sistema operativo.
+    # - `.exists()`, `.unlink()`, `OSError`, `pass`: `exists` ("existe"), `unlink`
+    #   ("desvincular", borra el archivo de verdad sin mandarlo a la Papelera),
+    #   `OSError` (error general del sistema operativo) y `pass` ("pasar", no hace nada
+    #   para que un fallo menor al limpiar no tape el error principal).
+    #
+    # B. EJEMPLO MAESTRO (todo el producto final en disco; nombres de archivo `.gpkg`/
+    #    `.parquet` y PID 12345 INVENTADOS para entender rápido; rutas de carpetas
+    #    tomadas de tus comentarios):
+    #
+    #    0. LO QUE ENTRA (solo se LEE en RAM; queda intacto después de ejecutar):
+    #       output_dir  = Path("data/processed/fase6a")
+    #       report_path = Path("reports/eda/verificacion_poblacion_tasas.md")
+    #       resultado   = 1 GeoDataFrame (218 políg.) + 3 DataFrames + 1 texto Markdown
+    #
+    #    1. ANTES EN EL DISCO DURO (supongamos corrida previa vieja, o carpeta vacía):
+    #       data/processed/fase6a/
+    #         ├── cantones.gpkg              (versión vieja)
+    #         ├── poblacion.parquet          (versión vieja)
+    #         ├── tasas_anual.parquet        (versión vieja)
+    #         └── tasas_mensual.parquet      (versión vieja)
+    #       reports/eda/
+    #         └── verificacion_poblacion_tasas.md  (versión vieja)
+    #
+    #    2. DURANTE (paso `try`: escribe 5 borradores completos; los viejos siguen sanos):
+    #       data/processed/fase6a/
+    #         ├── cantones.gpkg              (viejo, intacto)
+    #         ├── .cantones.tmp.12345.gpkg   (NUEVO borrador completo)
+    #         ├── .poblacion.tmp.12345.parquet
+    #         ├── .tasas_anual.tmp.12345.parquet
+    #         └── .tasas_mensual.tmp.12345.parquet
+    #       reports/eda/
+    #         └── .verificacion_poblacion_tasas.tmp.12345.md
+    #       *(En Linux el punto `.` oculta estos borradores; en Windows NO los oculta.)*
+    #
+    #    3A. DESPUÉS — SI TODO SALE BIEN (`os.replace` mueve los 5 borradores a su lugar):
+    #        data/processed/fase6a/
+    #          ├── cantones.gpkg             (ACTUALIZADO — 218 polígonos nuevos)
+    #          ├── poblacion.parquet         (ACTUALIZADO — 5,746 filas nuevas)
+    #          ├── tasas_anual.parquet       (ACTUALIZADO — 3,270 filas nuevas)
+    #          └── tasas_mensual.parquet     (ACTUALIZADO — 39,240 filas nuevas)
+    #        reports/eda/
+    #          └── verificacion_poblacion_tasas.md  (ACTUALIZADO — texto UTF-8 con `\n`)
+    #        *(0 archivos `.tmp.` restantes: ya fueron movidos a sus nombres finales.)*
+    #
+    #    3B. DESPUÉS — SI QGIS BLOQUEA `cantones.gpkg` (`pares[0]`):
+    #        - `os.replace` lanza PermissionError indicando la ruta `cantones.gpkg`.
+    #        - `finally` ejecuta `.unlink()` en los 5 borradores `.tmp.12345.*` y los borra.
+    #        - Los 5 archivos viejos quedan INTACTOS en el disco, sin basura temporal.
+    #
+    #    4. VALOR DEVUELTO (`return`) Y ESTADO EN RAM:
+    #       - Devuelve: `None` (no se guarda en ninguna variable; `x = _escribir_artefactos(...)`
+    #         deja `x = None`).
+    #       - Variables `resultado`, `output_dir`, `report_path`: sin cambios en RAM.
+    # ==============================================================================
     # ==============================================================================
     output_dir.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2131,26 +2958,91 @@ def ejecutar_pipeline(
     report_path: Path = DEFAULT_REPORT_PATH,
     escribir: bool = True,
 ) -> ResultadoUnidadesEspaciales:
-    """Director de orquesta público (API Python) de la Fase 6A.2: conecta en orden las 4 etapas
-    (carga -> transformación -> validación cruzada -> reporte y escritura) SIN imprimir nada en
-    consola para que pueda reutilizarse limpiamente desde notebooks, otros scripts o `pytest`.
+    """Función principal pública (pensada para llamarse desde otros scripts, 
+    notebooks o pruebas automáticas) que ejecuta en orden las 4 etapas del proceso:
+    1. Carga y limpia las 3 fuentes originales (mapa .shp, población .xlsx 
+        y homicidios .parquet).
+    2. Construye las tablas de tasas (anual y mensual) y el mapa continental limpio.
+    3. Audita los 4 resultados juntos en RAM (si algo falla, lanza ValueError antes 
+        de escribir nada).
+    4. Redacta el reporte Markdown en memoria, empaqueta todo en ResultadoUnidadesEspaciales 
+        y, solo si escribir=True, guarda los 5 archivos finales en disco.
+
+    Esta función no tiene print(...) propios para devolver los datos limpios sin llenar la
+    consola de mensajes. (No modifica tus 3 archivos de entrada; solo los lee.)
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `ejecutar_pipeline(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `ejecutar_pipeline(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `*`: obliga a pasar todos los parámetros con su nombre (`excel_path=...`), evitando mezclar rutas por orden.
-    # - `excel_path` / `homi_path` / `shp_path`: rutas de entrada (por defecto apuntan a los 3 insumos reales
-    #   definidos arriba en `DEFAULT_EXCEL_PATH`, `DEFAULT_HOMI_PATH` y `DEFAULT_SHP_PATH`).
-    # - `output_dir` / `report_path`: rutas de salida (por defecto `data/processed/fase6a` y
-    #   `reports/eda/verificacion_poblacion_tasas.md`).
-    # - `escribir`: (`bool`, por defecto `True`) si pasas `escribir=False`, ejecuta y valida todo en memoria RAM
-    #   y te devuelve el objeto `ResultadoUnidadesEspaciales` sin crear ni sobrescribir ningún archivo en disco!
     #
-    # EJEMPLO DE EJECUCIÓN:
-    #   - Llamada real desde Python: `res = ejecutar_pipeline()` (usa los 3 insumos reales y guarda los 5 archivos).
-    #   - Llamada de prueba aislada: `res = ejecutar_pipeline(output_dir=tmp_path, report_path=tmp_path / "rep.md")`.
-    #   - Devuelve: `ResultadoUnidadesEspaciales` con las 4 tablas/capas, `validacion` y `reporte_markdown`.
+    # A. GLOSARIO COMPACTO (traducción literal, significado en contexto y función):
+    #
+    # - `pipeline`: literalmente "tubería / conducto"; en contexto, cadena ordenada de
+    #   pasos donde la salida de una función alimenta a la siguiente.
+    # - `API` (Application Programming Interface): literalmente "interfaz de programación
+    #   de aplicaciones"; en contexto, esta función pública (sin guion bajo `_` delante)
+    #   que otros programas llaman para usar todo el proceso sin conocer los pasos internos.
+    # - `notebook` y `pytest`: `notebook` (literal: "cuaderno") = archivo interactivo de
+    #   Python por celdas; `pytest` (Python + *test* = "prueba") = herramienta para correr
+    #   pruebas automáticas del código.
+    # - `*` (asterisco solo en la firma): separador de Python que obliga a escribir el
+    #   nombre de cada parámetro (`excel_path=...`) al llamar la función; evita confundir
+    #   el orden de las 5 rutas.
+    # - `DEFAULT_*` (`DEFAULT_EXCEL_PATH`, `DEFAULT_HOMI_PATH`, `DEFAULT_SHP_PATH`,
+    #   `DEFAULT_OUTPUT_DIR`, `DEFAULT_REPORT_PATH`): *default* (literal: "predeterminado
+    #   / por defecto") + *path* ("ruta") o *dir* (*directory* = "carpeta"); valores que
+    #   se usan solos cuando no pasas una ruta distinta.
+    # - `output_dir` y `report_path`: `output` ("salida") + `dir` ("carpeta") para los
+    #   4 archivos de datos (`data/processed/fase6a` según notas); `report` ("informe")
+    #   + `path` ("ruta") para el `.md` (`reports/eda/verificacion_poblacion_tasas.md`).
+    # - `escribir: bool = True`: `bool` (de *boolean* = "booleano", solo `True` verdadero
+    #   o `False` falso). Si es `True` (por defecto), guarda los 5 archivos en disco;
+    #   si es `False`, solo trabaja y valida en memoria RAM sin escribir nada.
+    # - `tmp_path`: *tmp* (abreviatura de *temporary* = "temporal") + *path* ("ruta");
+    #   carpeta temporal que suele usarse en pruebas (`pytest`) para no tocar carpetas reales.
+    # - `ResultadoUnidadesEspaciales`: paquete/objeto final que reúne en RAM las 4 tablas/
+    #   capas, el resumen `validacion` y el texto `reporte_markdown`.
+    #
+    # B. EJEMPLO MAESTRO (rutas de entrada/prueba INVENTADAS para entender rápido;
+    #    carpetas de salida tomadas de tus comentarios):
+    #
+    #    1. ENTRA (3 archivos reales que SOLO se leen; ejemplo inventado de rutas):
+    #       excel_path = Path("data/raw/pob_inec.xlsx")
+    #       homi_path  = Path("data/processed/homi_final.parquet")
+    #       shp_path   = Path("data/raw/cantones.shp")
+    #       (si no pasas nada, usa las rutas DEFAULT_* definidas arriba del archivo)
+    #
+    #    2. RECORRIDO EN CADENA (todo en RAM hasta el último paso):
+    #       Etapa 1: shp   -> catalogo_dpa_shp + gdf_raw (224 polígonos)
+    #                excel -> df_poblacion (5,746 filas) + dimension_221 + reglas_aplicadas
+    #                homi  -> df_homi_homologado (38,565 filas) + homicidios_la_concordia
+    #       Etapa 2: df_poblacion + df_homi -> df_tasas_anual (3,270) + df_tasas_mensual (39,240)
+    #                gdf_raw + dim_221      -> gdf_continental (218 políg.) + ex_znd + reparaciones
+    #       Etapa 3: valida 10 reglas cruzadas en RAM -> `validacion` (si falla, frena TODO)
+    #       Etapa 4: arma `reporte_markdown` -> empaqueta todo en `resultado`
+    #
+    #    3. QUÉ PRODUCE (dos modos; devuelve `resultado` en RAM SIEMPRE):
+    #
+    #       Modo A — `res = ejecutar_pipeline()` (usa `escribir=True` por defecto):
+    #         - RAM:   `res` es `ResultadoUnidadesEspaciales` con:
+    #                    res.df_poblacion      (5,746 filas)
+    #                    res.df_tasas_anual    (3,270 filas)
+    #                    res.df_tasas_mensual  (39,240 filas)
+    #                    res.gdf_continental   (218 polígonos)
+    #                    res.validacion        (ResumenValidacion)
+    #                    res.reporte_markdown  (texto Markdown completo)
+    #         - Disco: crea/reemplaza los 5 archivos finales (vía borradores temporales):
+    #                    data/processed/fase6a/ (1 .gpkg + 3 .parquet)
+    #                    reports/eda/verificacion_poblacion_tasas.md
+    #
+    #       Modo B — `res = ejecutar_pipeline(escribir=False)` (solo prueba en memoria):
+    #         - RAM:   devuelve exactamente el mismo objeto `res` (ya validado y con texto).
+    #         - Disco: CERO cambios (no crea carpetas ni escribe/reemplaza ningún archivo).
+    #
+    #       Modo C — prueba aislada (ej. en `pytest`):
+    #         res = ejecutar_pipeline(output_dir=tmp_path, report_path=tmp_path / "rep.md")
+    #         -> guarda los 5 archivos dentro de `tmp_path` sin tocar las carpetas reales.
+    # ==============================================================================
     # ==============================================================================
     # Etapa 1: Carga, limpieza y homologación de las 3 fuentes congeladas.
     catalogo_dpa_shp, gdf_raw = _cargar_catalogo_dpa_shapefile(shp_path)
@@ -2214,20 +3106,82 @@ def ejecutar_pipeline(
 
 
 def _construir_parser_cli() -> argparse.ArgumentParser:
-    """Construye el menú de opciones de la línea de comandos (CLI = Command-Line Interface)
-    para poder ejecutar este módulo desde PowerShell/CMD cambiando cualquiera de las 5 rutas
-    sin editar el código fuente, además de generar automáticamente la ayuda `--help`.
+    """Construye y devuelve el menú de opciones de consola (CLI) para ejecutar este
+    módulo desde PowerShell o CMD cambiando cualquiera de las 5 rutas sin editar el
+    código fuente, y genera automáticamente la ayuda `-h` / `--help`.
+
+    Solo arma el objeto `ArgumentParser` en RAM: NO lee todavía los argumentos de la
+    consola, NO valida si las rutas existen y NO crea ni modifica archivos en disco.
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `_construir_parser_cli()`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `_construir_parser_cli()`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `argparse.ArgumentParser`: clase estándar de Python que define qué "banderas" (`--flags`) acepta el comando.
-    # - `prog`: nombre del comando mostrado en `--help`.
-    # - `ArgumentDefaultsHelpFormatter`: formateador que agrega automáticamente `(default: ...)` al texto de `--help`.
-    # - Los 5 flags (`--excel-path`, `--homi-path`, `--shp-path`, `--output-dir`, `--report-path`):
-    #   `argparse` cambia los guiones `-` por guiones bajos `_` automáticamente (`--excel-path` -> `args.excel_path`)
-    #   y `type=Path` convierte el texto escrito en consola en un objeto `Path`.
+    #
+    # A. GLOSARIO COMPACTO (traducción literal, significado en contexto y función):
+    #
+    # - `CLI` (Command-Line Interface): literalmente "interfaz de línea de comandos"
+    #   (Command = orden, Line = línea, Interface = interfaz); en contexto, ventana de
+    #   texto como PowerShell o CMD donde corres programas escribiendo comandos.
+    # - `argparse` y `parser`: `arg` (argument = "dato de entrada") + `parse`
+    #   ("analizar/desarmar texto"); `parser` ("analizador") es el objeto de la
+    #   librería estándar de Python que lee las opciones escritas en consola y las
+    #   ordena en variables.
+    # - `ArgumentParser`: literalmente "analizador de argumentos"; clase (molde) que
+    #   guarda las 5 reglas de entrada y el texto de ayuda.
+    # - `prog`: abreviatura de `program` ("programa"); nombre de comando que se imprime
+    #   en la primera línea de `--help` (solo informativo, no cambia qué archivo corre).
+    # - `description`: literalmente "descripción"; párrafo breve al inicio de `--help`
+    #   que resume qué hace el script.
+    # - `formatter_class` y `ArgumentDefaultsHelpFormatter`: `formatter` ("formateador")
+    #   + `class` ("clase"), y `Argument` ("argumento") + `Defaults` ("valores por
+    #   defecto") + `Help` ("ayuda") + `Formatter` ("formateador"); agrega solo el texto
+    #   `(default: ...)` al final de cada explicación en `--help`.
+    # - `add_argument(...)` y `flags`: `add` ("agregar") + `argument` ("argumento");
+    #   cada `flag` (literal: "bandera") empieza con `--` (ej. `--excel-path`). Al
+    #   leerla, `argparse` cambia los guiones `-` por guiones bajos `_` (`args.excel_path`).
+    # - `type=Path`, `default`, `help`: `type` ("tipo") + `Path` ("ruta/camino") convierte
+    #   el texto escrito en consola en un objeto ruta sin comprobar si existe; `default`
+    #   ("por defecto") es la constante `DEFAULT_*` usada si omites esa bandera; `help`
+    #   ("ayuda") es el texto explicativo mostrado con `-h` o `--help`.
+    # - `Namespace`: literalmente "espacio de nombres" (`Name` = nombre, `space` =
+    #   espacio); cajita de atributos que devuelve `parser.parse_args()` después, donde
+    #   puedes consultar `args.excel_path`, `args.homi_path`, etc.
+    #
+    # B. EJEMPLO MAESTRO (rutas DEFAULT_* inventadas para entender rápido; los nombres
+    #    de opciones y salida de `--help` reflejan exactamente `argparse`):
+    #
+    #    1. ENTRA (al llamar `_construir_parser_cli()` no se pasa nada):
+    #       No recibe parámetros; solo lee las 5 constantes globales `DEFAULT_*`.
+    #
+    #    2. QUÉ DEVUELVE EN RAM (vs. DISCO):
+    #       - RAM:   un objeto `ArgumentParser` ya configurado con 5 banderas + `-h/--help`.
+    #       - Disco: NADA (no lee Excel/Parquet/SHP ni crea/edita carpetas o archivos).
+    #
+    #    3. CÓMO SE VE CUANDO ALGUIEN LO USA EN CONSOLA (PowerShell/CMD):
+    #
+    #       Caso A — Pedir ayuda (`python -m src.eda_espaciotemporal.unidades_espaciales --help`):
+    #         usage: python -m src.eda_espaciotemporal.unidades_espaciales
+    #                [-h] [--excel-path EXCEL_PATH] [--homi-path HOMI_PATH]
+    #                [--shp-path SHP_PATH] [--output-dir OUTPUT_DIR]
+    #                [--report-path REPORT_PATH]
+    #         options:
+    #           -h, --help            show this help message and exit
+    #           --excel-path EXCEL_PATH
+    #                                 Ruta al Excel oficial INEC de poblacion cantonal
+    #                                 2010-2035. (default: data/raw/pob_inec.xlsx)
+    #           ... (igual para las otras 4 banderas)
+    #
+    #       Caso B — Correr cambiando solo el Excel (`... --excel-path otro/pob.xlsx`):
+    #         Al ejecutar `args = parser.parse_args(["--excel-path", "otro/pob.xlsx"])`:
+    #         args = Namespace(
+    #             excel_path  = Path('otro/pob.xlsx'),             # <- CAMBIÓ
+    #             homi_path   = Path('data/processed/homi_final.parquet'),
+    #             shp_path    = Path('data/raw/nxcantones.shp'),
+    #             output_dir  = Path('data/processed/fase6a'),
+    #             report_path = Path('reports/eda/verificacion_poblacion_tasas.md'),
+    #         )
+    #         *(En Windows se muestra como `WindowsPath(...)`; en Linux/macOS, `PosixPath(...)`.)*
+    # ==============================================================================
     # ==============================================================================
     parser = argparse.ArgumentParser(
         prog="python -m src.eda_espaciotemporal.unidades_espaciales",
@@ -2271,29 +3225,85 @@ def _construir_parser_cli() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Punto de entrada principal cuando ejecutas este archivo desde la terminal:
+    """Punto de entrada al ejecutar este módulo desde la terminal:
     `python -m src.eda_espaciotemporal.unidades_espaciales`.
 
-    ¿Qué hace paso a paso?
-    1. Lee las opciones de consola (`argv`; si viene en `None`, lee los argumentos reales de tu terminal,
-       y en los tests permite simular argumentos pasando una lista de textos).
-    2. Llama a `ejecutar_pipeline(...)` con `escribir=True`.
-    3. Si ocurre cualquier error esperado (archivo faltante, regla rota, archivo bloqueado en QGIS,
-       Excel/Parquet/Shapefile corrupto), imprime un diagnóstico limpio en ASCII hacia `sys.stderr`
-       (canal de errores) y devuelve código **`1`** (fallo).
-    4. Si todo sale perfecto, imprime una línea resumen `[OK] ...` en pantalla y devuelve código **`0`** (éxito).
+    Pasos que realiza:
+    1. Construye el menú de consola y lee los argumentos (`argv`; si es `None`, lee los
+       argumentos reales escritos en la terminal; si es una lista, usa esos valores en pruebas).
+    2. Ejecuta `ejecutar_pipeline(...)` con `escribir=True` (si todo pasa la validación,
+       guarda/reemplaza los 5 archivos finales en disco).
+    3. Si ocurre alguno de los errores previstos (archivo faltante, regla rota, bloqueo,
+       fallo de disco o Excel/Parquet/Shapefile dañado), imprime `[ERROR] ...` en el canal
+       de errores (`sys.stderr`) y devuelve `1` (fallo).
+    4. Si todo termina bien, imprime la línea `[OK] ...` en pantalla y devuelve `0` (éxito).
     """
     # ==============================================================================
-    # EJEMPLO MAESTRO DE `main(...)`
+    # GLOSARIO Y EJEMPLO MAESTRO DE `main(...)`
     # ==============================================================================
-    # GLOSARIO DE PARÁMETROS Y VARIABLES (de dónde salen, por qué existen y traducción):
-    # - `argv`: (`arg` = argumentos + `v` = vector/lista) lista opcional de parámetros simulados para tests.
-    # - Tupla de excepciones en `except (...) as exc:`: captura ordenadamente errores de archivo inexistente
-    #   (`FileNotFoundError`), validación (`ValueError`), archivo bloqueado en Windows (`PermissionError`),
-    #   disco (`OSError`), Excel dañado (`BadZipFile`, `InvalidFileException`), Parquet corrupto (`pa.ArrowInvalid`)
-    #   o shapefile ilegible (`DataSourceError`), evitando mostrar un volcado gigante incomprensible al usuario.
-    # - `sys.stderr`: (`standard error`) canal de salida reservado para mensajes de error en terminales.
-    # - Retorno `0` vs. `1`: convención universal de sistemas operativos (`0` = todo salió bien, `1` = hubo error).
+    #
+    # A. GLOSARIO COMPACTO (traducción literal, significado en contexto y función):
+    #
+    # - `argv: list[str] | None = None`: `arg` (argument = "dato de entrada") + `v`
+    #   (vector = "lista/arreglo"); `list[str]` = lista de textos, `|` = "o", `None` =
+    #   "ninguno/nada". Permite pasar opciones simuladas en pruebas (`["--excel-path",
+    #   "prueba.xlsx"]`); si queda en `None`, `parse_args` lee automáticamente la línea
+    #   real de la terminal (`sys.argv`).
+    # - `-> int`: `int` (integer = "número entero"); indica que `main` devuelve un código
+    #   numérico de salida (`0` = sin errores, `1` = fallo).
+    # - `try` / `except (...) as exc:`: `try` ("intentar"), `except` ("excepto si falla"),
+    #   `as` ("como"), `exc` (exception = "excepción/error"). Atrapa solo estos fallos
+    #   esperados en lugar de colapsar con un mensaje gigante:
+    #     * `FileNotFoundError`: literalmente "error de archivo no encontrado" (subtipo de OSError).
+    #     * `ValueError`: "error de valor" (aquí lo lanzan las validaciones de datos/reglas).
+    #     * `PermissionError`: "error de permiso" (ej. archivo abierto/bloqueado; subtipo de OSError).
+    #     * `OSError`: "error del sistema operativo" (fallos de disco, rutas o permisos).
+    #     * `BadZipFile`: "archivo zip dañado" (los Excel `.xlsx` por dentro son paquetes ZIP).
+    #     * `InvalidFileException`: "excepción de archivo inválido" (de `openpyxl`, para Excel no válido).
+    #     * `pa.ArrowInvalid`: "error de dato inválido en Arrow" (de `PyArrow`, para Parquet corrupto).
+    #     * `DataSourceError`: "error de fuente de datos" (de `pyogrio`, si el shapefile no abre o falta driver).
+    # - `sys.stderr` y `sys.stdout`: `sys` (system = "sistema"); `std` (standard = "estándar")
+    #   + `err` (error) es el canal separado de errores en la terminal, y `out` (output =
+    #   "salida") es el canal normal que usa `print(...)` cuando no le indicas `file=`.
+    # - `_a_ascii_seguro`: función auxiliar (no visible aquí); `ASCII` es el juego básico de
+    #   caracteres en inglés (sin tildes ni ñ), usada para evitar letras dañadas en consola.
+    # - `:.2e`: especificador de formato científico dentro de un f-string (`f"..."`); deja
+    #   un número muy pequeño con 2 decimales y exponente (ej. `5.684e-14` -> `5.68e-14`).
+    # - `return 0` vs. `return 1`: convención general de sistemas operativos: `0` significa
+    #   terminación exitosa (0 errores) y cualquier número distinto de cero (`1`, `2`, ...)
+    #   avisa a scripts o terminales que algo falló (`2` lo usa `argparse` si escribes mal una bandera).
+    # - `sys.exit(main())`: `exit` ("salir"); lanza `SystemExit` con el entero que devolvió
+    #   `main()` (`0` o `1`) para entregarle ese estado al sistema operativo (sin imprimir rastreo).
+    # - `if __name__ == "__main__":`: `__name__` ("nombre"); variable automática de Python.
+    #   Si otro archivo importa este script, `__name__` vale el nombre del módulo y NO corre
+    #   `main()`. Si lo ejecutas directo con `python -m ...`, vale `"__main__"` y sí arranca.
+    #
+    # B. EJEMPLO MAESTRO (todo el efecto final: consola, código de salida y disco duro;
+    #    cifras de tus comentarios anteriores y ruta de error inventada para entender rápido):
+    #
+    #    Caso 1 — Éxito (`python -m src.eda_espaciotemporal.unidades_espaciales`):
+    #      - Entra:   `argv=None` -> `argparse` toma las 5 rutas `DEFAULT_*`.
+    #      - Disco:   crea/reemplaza los 5 archivos finales (1 .gpkg + 3 .parquet + 1 .md)
+    #                 vía borradores temporales. (Solo lee los 3 archivos de entrada.)
+    #      - Pantalla (`sys.stdout`):
+    #          [OK] Fase 6A unidades_espaciales completada -> poblacion=5746 filas, anual=3270 filas, mensual=39240 filas, gpkg=218 poligonos, homicidios=38565, max_err_aditivo=5.68e-14
+    #      - Retorno / sistema operativo: `main()` devuelve `0` -> `sys.exit(0)` (éxito).
+    #
+    #    Caso 2 — Falta un archivo (`main(["--excel-path", "no_existe.xlsx"])`):
+    #      - Entra:   lista simulada en `argv` -> `args.excel_path = Path("no_existe.xlsx")`.
+    #      - Disco:   NO escribe ni modifica ningún archivo (falla en Etapa 1 antes de guardar).
+    #      - Pantalla (`sys.stderr`, canal de errores):
+    #          [ERROR] No existe el archivo Excel requerido: no_existe.xlsx   (mensaje ilustrativo)
+    #      - Retorno / sistema operativo: `main()` devuelve `1` -> `sys.exit(1)` (fallo).
+    #
+    #    Caso 3 — Bandera mal escrita (`main(["--exel-path", "pob.xlsx"])`):
+    #      - Entra:   error detectado en `parser.parse_args(argv)`, ANTES del bloque `try`.
+    #      - Disco:   NO toca nada.
+    #      - Pantalla (`sys.stderr`):
+    #          usage: python -m src.eda_espaciotemporal.unidades_espaciales ...
+    #          ...: error: unrecognized arguments: --exel-path pob.xlsx
+    #      - Salida:  `argparse` lanza `SystemExit(2)` (código `2`, no pasa por tu `except`).
+    # ==============================================================================
     # ==============================================================================
     parser = _construir_parser_cli()
     args = parser.parse_args(argv)
