@@ -1,0 +1,71 @@
+{
+  "alpha": 0.05,
+  "etapa": "fase6b_etapa4_dependencia_espacial",
+  "figuras_generadas": [
+    "17_evolucion_moran_global_2010_2024.png",
+    "18_mapas_lisa_cantonal_regimenes.png",
+    "19_mapa_gi_star_y_tasa_eb_2021_2024.png",
+    "20_moran_scatter_y_provincial_2021_2024.png"
+  ],
+  "hashes_sha256": {
+    "homi_final.parquet": "c4fcdbeee54f9c4daa1727f5ef6a0d2d22a761aa8c37cfd3ca650f23ec19fa15",
+    "panel_nacional_mensual.parquet": "e5444ee0dcab71b52e3ea7f0f8fa02765df48c679930ee996924fefd0c8b07f1",
+    "panel_provincial_mensual.parquet": "2a055c0930fa18442a220cc23468885545b39aaf6b4ea8ac5c10e8e80139048d",
+    "poblacion_cantonal_2010_2035.parquet": "bd534ae7f5d5fd2d24eac1e5fa7b45302303f143a1ae7efec0b362d411a3d77b",
+    "tasas_homicidios_cantonal_anual.parquet": "4eb18d0fe673bbc178adf0ff078e2a984cd941f57575818c334f9a3f0655717b",
+    "tasas_homicidios_cantonal_mensual.parquet": "67410a12b31bf494806074f66b7b9fd41d303ff9205cd59fa39f1fbf2fc16e6a",
+    "unidades_cantonales_continental.gpkg": "ad6cc43ae0724e0b2459a5ebbfb9670a1fe694fa73176d20946d0800238e806a"
+  },
+  "permutaciones": 999,
+  "resumen_validacion": {
+    "conservacion_exacta": true,
+    "dimensiones": {
+      "cantonal_anual": [
+        3270,
+        13
+      ],
+      "cantonal_mensual": [
+        39240,
+        15
+      ],
+      "homi_final": [
+        38565,
+        21
+      ],
+      "nacional": [
+        180,
+        30
+      ],
+      "poblacion": [
+        5746,
+        11
+      ],
+      "provincial": [
+        4140,
+        16
+      ]
+    },
+    "homicidios_por_escala": {
+      "cantonal_anual": 38565,
+      "cantonal_mensual": 38565,
+      "homi_final": 38565,
+      "nacional": 38565,
+      "provincial": 38565
+    },
+    "n_cantones_continentales": 218,
+    "n_cantones_poblacion_total": 221,
+    "n_provincias_continentales": 23,
+    "periodo_max": "2024-12",
+    "periodo_min": "2010-01",
+    "total_homicidios_verificado": 38565
+  },
+  "semilla": 42,
+  "tablas_generadas": [
+    "e4_diagnostico_matrices_w.csv",
+    "e4_lisa_provincial_regimenes.csv",
+    "e4_lisa_y_gi_cantonal_regimenes.csv",
+    "e4_moran_global_anual_cantonal.csv",
+    "e4_moran_global_regimenes.csv",
+    "e4_resumen_clusters_lisa_por_regimen.csv"
+  ]
+}

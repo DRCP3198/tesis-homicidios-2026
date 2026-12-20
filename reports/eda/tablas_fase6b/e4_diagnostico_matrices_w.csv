@@ -1,0 +1,4 @@
+matriz_w,n_unidades,n_islas,vecinos_min,vecinos_mediana,vecinos_media,vecinos_max,pct_no_ceros,transformacion
+queen_cantonal,218,0,1,5.0,5.39,13,2.4703,R
+knn6_cantonal,218,0,6,6.0,6.0,6,2.7523,R
+queen_provincial,23,0,2,5.0,4.7,8,20.4159,R
