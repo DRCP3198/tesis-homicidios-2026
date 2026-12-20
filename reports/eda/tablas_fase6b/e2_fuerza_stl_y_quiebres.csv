@@ -1,0 +1,10 @@
+escala,unidad,fuerza_tendencia_FT,fuerza_estacionalidad_FS,pendiente_anual_2010_2017,pendiente_anual_2018_2020,pendiente_anual_2021_2024,chow_2018_01_F,chow_2018_01_p,chow_2021_01_F,chow_2021_01_p,quiebre_2021_significativo_5pct
+nacional,Ecuador Continental (tasa cruda),0.9312,0.0094,-0.1523,0.0884,0.7915,381.9874,0.0,510.9098,0.0,True
+nacional,Ecuador Continental (log1p tasa),0.9695,0.1882,-0.0807,0.0548,0.2442,664.2928,0.0,562.8148,0.0,True
+nacional,Ecuador Continental (tasa ajustada por días),0.9302,0.0,-0.1527,0.0859,0.7838,387.2195,0.0,516.4595,0.0,True
+provincial,09 - Guayas,0.9158,0.0,-0.191,0.1966,1.4036,311.2851,0.0,414.6333,0.0,True
+provincial,13 - Manabí,0.8816,0.2666,-0.1924,0.1287,1.1973,197.1426,0.0,266.4248,0.0,True
+provincial,12 - Los Ríos,0.7733,0.0751,-0.3532,0.0911,2.1026,148.0219,0.0,202.6355,0.0,True
+provincial,17 - Pichincha,0.5994,0.1079,-0.0789,0.028,0.1065,102.0989,0.0,73.19,0.0,True
+provincial,08 - Esmeraldas,0.7027,0.0,-0.462,0.0721,0.5362,101.5739,0.0,110.3316,0.0,True
+provincial,07 - El Oro,0.7452,0.0,-0.2457,0.2359,1.838,122.7105,0.0,162.791,0.0,True

@@ -1,0 +1,153 @@
+{
+  "etapa": "fase6b_etapa2_dinamica_temporal",
+  "figuras_generadas": [
+    "07_serie_nacional_tendencia_y_quiebres.png",
+    "08_descomposicion_stl_nacional.png",
+    "09_estacionalidad_y_efecto_calendario.png",
+    "10_acf_pacf_nacional_niveles_y_diff1.png",
+    "11_trayectorias_y_estacionariedad_top6_provincias.png"
+  ],
+  "hashes_sha256": {
+    "homi_final.parquet": "c4fcdbeee54f9c4daa1727f5ef6a0d2d22a761aa8c37cfd3ca650f23ec19fa15",
+    "panel_nacional_mensual.parquet": "e5444ee0dcab71b52e3ea7f0f8fa02765df48c679930ee996924fefd0c8b07f1",
+    "panel_provincial_mensual.parquet": "2a055c0930fa18442a220cc23468885545b39aaf6b4ea8ac5c10e8e80139048d",
+    "poblacion_cantonal_2010_2035.parquet": "bd534ae7f5d5fd2d24eac1e5fa7b45302303f143a1ae7efec0b362d411a3d77b",
+    "tasas_homicidios_cantonal_anual.parquet": "4eb18d0fe673bbc178adf0ff078e2a984cd941f57575818c334f9a3f0655717b",
+    "tasas_homicidios_cantonal_mensual.parquet": "67410a12b31bf494806074f66b7b9fd41d303ff9205cd59fa39f1fbf2fc16e6a"
+  },
+  "resumen_calendario": {
+    "escalon_enero_poblacion": {
+      "cambio_pct_max_enero": 1.8597,
+      "cambio_pct_max_feb_dic": 0.0,
+      "cambio_pct_medio_enero": 1.3552,
+      "cambio_pct_min_enero": 0.5008,
+      "n_saltos_enero": 14
+    },
+    "kruskal_wallis": {
+      "niveles_tasa_cruda": {
+        "H": 0.7075,
+        "p_valor": 0.999992
+      },
+      "primera_diferencia_ajustada_dias": {
+        "H": 5.4897,
+        "p_valor": 0.905159
+      },
+      "primera_diferencia_cruda": {
+        "H": 15.3115,
+        "p_valor": 0.168674
+      },
+      "sin_tendencia_stl": {
+        "H": 12.9415,
+        "p_valor": 0.297165
+      },
+      "stl_estacional_cruda": {
+        "H": 67.2493,
+        "p_valor": 0.0
+      }
+    },
+    "top_5_picos_periodograma_diff1": [
+      {
+        "frecuencia_ciclos_mes": 0.486,
+        "periodo_meses": 2.06,
+        "potencia": 0.003663
+      },
+      {
+        "frecuencia_ciclos_mes": 0.3408,
+        "periodo_meses": 2.93,
+        "potencia": 0.00273
+      },
+      {
+        "frecuencia_ciclos_mes": 0.324,
+        "periodo_meses": 3.09,
+        "potencia": 0.002702
+      },
+      {
+        "frecuencia_ciclos_mes": 0.4022,
+        "periodo_meses": 2.49,
+        "potencia": 0.001917
+      },
+      {
+        "frecuencia_ciclos_mes": 0.4134,
+        "periodo_meses": 2.42,
+        "potencia": 0.001915
+      }
+    ]
+  },
+  "resumen_validacion": {
+    "conservacion_exacta": true,
+    "dimensiones": {
+      "cantonal_anual": [
+        3270,
+        13
+      ],
+      "cantonal_mensual": [
+        39240,
+        15
+      ],
+      "homi_final": [
+        38565,
+        21
+      ],
+      "nacional": [
+        180,
+        30
+      ],
+      "poblacion": [
+        5746,
+        11
+      ],
+      "provincial": [
+        4140,
+        16
+      ]
+    },
+    "homicidios_por_escala": {
+      "cantonal_anual": 38565,
+      "cantonal_mensual": 38565,
+      "homi_final": 38565,
+      "nacional": 38565,
+      "provincial": 38565
+    },
+    "n_cantones_continentales": 218,
+    "n_cantones_poblacion_total": 221,
+    "n_provincias_continentales": 23,
+    "periodo_max": "2024-12",
+    "periodo_min": "2010-01",
+    "total_homicidios_verificado": 38565
+  },
+  "tablas_generadas": [
+    "e2_acf_pacf_nacional.csv",
+    "e2_estacionalidad_y_calendario.csv",
+    "e2_estacionariedad_nacional_adf_kpss.csv",
+    "e2_estacionariedad_provincial_adf_kpss.csv",
+    "e2_fuerza_stl_y_quiebres.csv",
+    "e2_ljung_box_nacional_provincial.csv",
+    "e2_tendencia_stl_nacional.csv"
+  ],
+  "top_provincias": [
+    {
+      "dpa_provin": "09",
+      "provincia": "Guayas"
+    },
+    {
+      "dpa_provin": "13",
+      "provincia": "Manabí"
+    },
+    {
+      "dpa_provin": "12",
+      "provincia": "Los Ríos"
+    },
+    {
+      "dpa_provin": "17",
+      "provincia": "Pichincha"
+    },
+    {
+      "dpa_provin": "08",
+      "provincia": "Esmeraldas"
+    },
+    {
+      "dpa_provin": "07",
+      "provincia": "El Oro"
+    }
+  ]
+}

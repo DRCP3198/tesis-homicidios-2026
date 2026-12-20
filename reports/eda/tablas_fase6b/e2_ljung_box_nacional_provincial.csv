@@ -1,0 +1,65 @@
+escala,unidad,transformacion,lag,lb_stat,lb_pvalue,rechaza_ruido_blanco_5pct
+nacional,Ecuador Continental,nivel,6,877.0365,0.0,True
+nacional,Ecuador Continental,nivel,12,1530.1831,0.0,True
+nacional,Ecuador Continental,nivel,18,1944.8647,0.0,True
+nacional,Ecuador Continental,nivel,24,2113.0483,0.0,True
+nacional,Ecuador Continental,diff1,6,28.7639,6.7e-05,True
+nacional,Ecuador Continental,diff1,12,38.0219,0.000152,True
+nacional,Ecuador Continental,diff1,18,43.8098,0.000614,True
+nacional,Ecuador Continental,diff1,24,50.5814,0.001193,True
+nacional,Ecuador Continental,diff1_log1p,6,45.2571,0.0,True
+nacional,Ecuador Continental,diff1_log1p,12,50.7136,1e-06,True
+nacional,Ecuador Continental,diff1_log1p,18,54.7721,1.4e-05,True
+nacional,Ecuador Continental,diff1_log1p,24,56.6537,0.000187,True
+nacional,Ecuador Continental,diff1_diff12,6,30.6381,3e-05,True
+nacional,Ecuador Continental,diff1_diff12,12,57.6655,0.0,True
+nacional,Ecuador Continental,diff1_diff12,18,68.4382,0.0,True
+nacional,Ecuador Continental,diff1_diff12,24,81.3276,0.0,True
+provincial,09 - Guayas,nivel,6,850.0137,0.0,True
+provincial,09 - Guayas,nivel,12,1473.1234,0.0,True
+provincial,09 - Guayas,nivel,18,1882.0731,0.0,True
+provincial,09 - Guayas,nivel,24,2062.9337,0.0,True
+provincial,09 - Guayas,diff1,6,41.5564,0.0,True
+provincial,09 - Guayas,diff1,12,50.4178,1e-06,True
+provincial,09 - Guayas,diff1,18,56.7291,7e-06,True
+provincial,09 - Guayas,diff1,24,103.3103,0.0,True
+provincial,13 - Manabí,nivel,6,739.3901,0.0,True
+provincial,13 - Manabí,nivel,12,1267.0372,0.0,True
+provincial,13 - Manabí,nivel,18,1558.1952,0.0,True
+provincial,13 - Manabí,nivel,24,1655.6611,0.0,True
+provincial,13 - Manabí,diff1,6,49.8678,0.0,True
+provincial,13 - Manabí,diff1,12,56.3989,0.0,True
+provincial,13 - Manabí,diff1,18,58.0522,4e-06,True
+provincial,13 - Manabí,diff1,24,60.6715,5.1e-05,True
+provincial,12 - Los Ríos,nivel,6,742.5088,0.0,True
+provincial,12 - Los Ríos,nivel,12,1215.8418,0.0,True
+provincial,12 - Los Ríos,nivel,18,1424.8062,0.0,True
+provincial,12 - Los Ríos,nivel,24,1486.1139,0.0,True
+provincial,12 - Los Ríos,diff1,6,36.1486,3e-06,True
+provincial,12 - Los Ríos,diff1,12,47.9388,3e-06,True
+provincial,12 - Los Ríos,diff1,18,54.894,1.3e-05,True
+provincial,12 - Los Ríos,diff1,24,57.9452,0.000124,True
+provincial,17 - Pichincha,nivel,6,354.4271,0.0,True
+provincial,17 - Pichincha,nivel,12,565.4829,0.0,True
+provincial,17 - Pichincha,nivel,18,716.3849,0.0,True
+provincial,17 - Pichincha,nivel,24,821.7406,0.0,True
+provincial,17 - Pichincha,diff1,6,41.7821,0.0,True
+provincial,17 - Pichincha,diff1,12,46.8288,5e-06,True
+provincial,17 - Pichincha,diff1,18,55.3854,1.1e-05,True
+provincial,17 - Pichincha,diff1,24,62.8882,2.5e-05,True
+provincial,08 - Esmeraldas,nivel,6,680.7133,0.0,True
+provincial,08 - Esmeraldas,nivel,12,1129.6285,0.0,True
+provincial,08 - Esmeraldas,nivel,18,1371.261,0.0,True
+provincial,08 - Esmeraldas,nivel,24,1446.2086,0.0,True
+provincial,08 - Esmeraldas,diff1,6,34.5016,5e-06,True
+provincial,08 - Esmeraldas,diff1,12,44.9934,1e-05,True
+provincial,08 - Esmeraldas,diff1,18,52.6089,3e-05,True
+provincial,08 - Esmeraldas,diff1,24,63.7734,1.8e-05,True
+provincial,07 - El Oro,nivel,6,488.2035,0.0,True
+provincial,07 - El Oro,nivel,12,684.2299,0.0,True
+provincial,07 - El Oro,nivel,18,953.6591,0.0,True
+provincial,07 - El Oro,nivel,24,1060.182,0.0,True
+provincial,07 - El Oro,diff1,6,17.2728,0.008331,True
+provincial,07 - El Oro,diff1,12,34.6852,0.000526,True
+provincial,07 - El Oro,diff1,18,37.0545,0.005155,True
+provincial,07 - El Oro,diff1,24,40.3683,0.019518,True
