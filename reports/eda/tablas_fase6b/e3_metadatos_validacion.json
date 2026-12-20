@@ -1,0 +1,106 @@
+{
+  "etapa": "fase6b_etapa3_relaciones_multivariables",
+  "figuras_generadas": [
+    "12_correlaciones_nacional_niveles_vs_diff1.png",
+    "13_panel_provincial_between_within_y_correlaciones.png",
+    "14_multicolinealidad_vif_comparativo.png",
+    "15_rezagos_ccf_nacional_y_provincial.png",
+    "16_comparativa_normalizacion_zscore_minmax_robust.png"
+  ],
+  "hashes_sha256": {
+    "homi_final.parquet": "c4fcdbeee54f9c4daa1727f5ef6a0d2d22a761aa8c37cfd3ca650f23ec19fa15",
+    "panel_nacional_mensual.parquet": "e5444ee0dcab71b52e3ea7f0f8fa02765df48c679930ee996924fefd0c8b07f1",
+    "panel_provincial_mensual.parquet": "2a055c0930fa18442a220cc23468885545b39aaf6b4ea8ac5c10e8e80139048d",
+    "poblacion_cantonal_2010_2035.parquet": "bd534ae7f5d5fd2d24eac1e5fa7b45302303f143a1ae7efec0b362d411a3d77b",
+    "tasas_homicidios_cantonal_anual.parquet": "4eb18d0fe673bbc178adf0ff078e2a984cd941f57575818c334f9a3f0655717b",
+    "tasas_homicidios_cantonal_mensual.parquet": "67410a12b31bf494806074f66b7b9fd41d303ff9205cd59fa39f1fbf2fc16e6a"
+  },
+  "ratios_escala": {
+    "nacional": {
+      "max_std": 297826538.58,
+      "min_std": 0.01379,
+      "ratio_max_min_std": "2.16e+10",
+      "var_max_std": "masa_salarial_real",
+      "var_min_std": "razon_empleo_formal_sin_ssc_poblacion_nac"
+    },
+    "provincial": {
+      "max_std": 983090.22,
+      "min_std": 0.055225,
+      "ratio_max_min_std": "1.78e+07",
+      "var_max_std": "poblacion",
+      "var_min_std": "razon_empleo_formal_priv_pub_poblacion"
+    }
+  },
+  "resumen_validacion": {
+    "conservacion_exacta": true,
+    "dimensiones": {
+      "cantonal_anual": [
+        3270,
+        13
+      ],
+      "cantonal_mensual": [
+        39240,
+        15
+      ],
+      "homi_final": [
+        38565,
+        21
+      ],
+      "nacional": [
+        180,
+        30
+      ],
+      "poblacion": [
+        5746,
+        11
+      ],
+      "provincial": [
+        4140,
+        16
+      ]
+    },
+    "homicidios_por_escala": {
+      "cantonal_anual": 38565,
+      "cantonal_mensual": 38565,
+      "homi_final": 38565,
+      "nacional": 38565,
+      "provincial": 38565
+    },
+    "n_cantones_continentales": 218,
+    "n_cantones_poblacion_total": 221,
+    "n_provincias_continentales": 23,
+    "periodo_max": "2024-12",
+    "periodo_min": "2010-01",
+    "total_homicidios_verificado": 38565
+  },
+  "seleccion_vif_diff1": [
+    "ipc_general_var_mensual_pct",
+    "ipc_general_var_anual_pct",
+    "ipc_alimentos_var_anual_pct",
+    "razon_empleo_formal_sin_ssc_poblacion_nac",
+    "participacion_empleo_joven_sin_ssc_pct",
+    "salario_promedio_real"
+  ],
+  "seleccion_vif_niveles": [
+    "ipc_general_var_mensual_pct",
+    "ipc_alimentos_var_anual_pct",
+    "razon_empleo_formal_sin_ssc_poblacion_nac",
+    "salario_promedio_real"
+  ],
+  "seleccion_vif_provincial": [
+    "razon_empleo_formal_priv_pub_poblacion",
+    "participacion_empleo_privado_pct"
+  ],
+  "tablas_generadas": [
+    "e3_ccf_rezagos_nacional.csv",
+    "e3_ccf_rezagos_provincial.csv",
+    "e3_comparativa_normalizacion_escalas.csv",
+    "e3_correlaciones_nacional_matriz_diff1.csv",
+    "e3_correlaciones_nacional_matriz_niveles.csv",
+    "e3_correlaciones_nacional_objetivo.csv",
+    "e3_correlaciones_provincial_panel.csv",
+    "e3_descomposicion_varianza_provincial.csv",
+    "e3_granger_exploratorio_nacional.csv",
+    "e3_vif_diagnostico_y_seleccion.csv"
+  ]
+}

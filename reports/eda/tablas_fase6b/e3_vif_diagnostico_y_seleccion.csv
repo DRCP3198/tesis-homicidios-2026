@@ -1,0 +1,40 @@
+escala,escenario,paso_depuracion,variable,vif,clasificacion_vif,eliminada_en_este_paso
+nacional,01_redundante_niveles,0,salario_promedio_nominal,12554.64,severa (>=10),False
+nacional,01_redundante_niveles,0,masa_salarial_real,4807.22,severa (>=10),False
+nacional,01_redundante_niveles,0,ipc_general,3975.48,severa (>=10),False
+nacional,01_redundante_niveles,0,empleo_formal_sin_ssc,2638.18,severa (>=10),False
+nacional,01_redundante_niveles,0,salario_promedio_real,884.72,severa (>=10),False
+nacional,01_redundante_niveles,0,ipc_alimentos,99.79,severa (>=10),False
+nacional,01_redundante_niveles,0,empleo_joven_18_29_sin_ssc,40.6,severa (>=10),False
+nacional,02_nucleo_niveles_iterativo,0,participacion_empleo_joven_sin_ssc_pct,14.93,severa (>=10),True
+nacional,02_nucleo_niveles_iterativo,0,salario_promedio_real,13.05,severa (>=10),False
+nacional,02_nucleo_niveles_iterativo,0,ipc_general_var_anual_pct,8.76,moderada (5-10),False
+nacional,02_nucleo_niveles_iterativo,0,ipc_alimentos_var_anual_pct,5.69,moderada (5-10),False
+nacional,02_nucleo_niveles_iterativo,0,razon_empleo_formal_sin_ssc_poblacion_nac,1.94,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,0,ipc_general_var_mensual_pct,1.28,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,1,ipc_general_var_anual_pct,7.39,moderada (5-10),True
+nacional,02_nucleo_niveles_iterativo,1,ipc_alimentos_var_anual_pct,5.18,moderada (5-10),False
+nacional,02_nucleo_niveles_iterativo,1,salario_promedio_real,1.99,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,1,razon_empleo_formal_sin_ssc_poblacion_nac,1.29,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,1,ipc_general_var_mensual_pct,1.28,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,2,ipc_alimentos_var_anual_pct,1.35,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,2,salario_promedio_real,1.31,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,2,ipc_general_var_mensual_pct,1.2,aceptable (<5),False
+nacional,02_nucleo_niveles_iterativo,2,razon_empleo_formal_sin_ssc_poblacion_nac,1.04,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,ipc_general_var_anual_pct,3.3,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,ipc_alimentos_var_anual_pct,2.86,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,razon_empleo_formal_sin_ssc_poblacion_nac,2.57,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,participacion_empleo_joven_sin_ssc_pct,2.37,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,ipc_general_var_mensual_pct,1.31,aceptable (<5),False
+nacional,03_nucleo_diff1_iterativo,0,salario_promedio_real,1.22,aceptable (<5),False
+provincial,04_todas_pooled_colineal,0,empleo_formal_privado_publico,inf,colinealidad_exacta,False
+provincial,04_todas_pooled_colineal,0,empleo_privado,inf,colinealidad_exacta,False
+provincial,04_todas_pooled_colineal,0,empleo_publico,inf,colinealidad_exacta,False
+provincial,04_todas_pooled_colineal,0,razon_empleo_formal_priv_pub_poblacion,3.49,aceptable (<5),False
+provincial,04_todas_pooled_colineal,0,participacion_empleo_privado_pct,1.65,aceptable (<5),False
+provincial,05_limpias_pooled,0,razon_empleo_formal_priv_pub_poblacion,1.55,aceptable (<5),False
+provincial,05_limpias_pooled,0,participacion_empleo_privado_pct,1.55,aceptable (<5),False
+provincial,06_limpias_within,0,razon_empleo_formal_priv_pub_poblacion,1.51,aceptable (<5),False
+provincial,06_limpias_within,0,participacion_empleo_privado_pct,1.51,aceptable (<5),False
+provincial,07_limpias_diff1_intra,0,razon_empleo_formal_priv_pub_poblacion,1.02,aceptable (<5),False
+provincial,07_limpias_diff1_intra,0,participacion_empleo_privado_pct,1.02,aceptable (<5),False

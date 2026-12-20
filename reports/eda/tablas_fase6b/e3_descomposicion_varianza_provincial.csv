@@ -1,0 +1,9 @@
+variable,std_total,std_between,std_within,pct_varianza_between,pct_varianza_within
+tasa_mensual_no_anualizada_100k,1.5055,0.777,1.2895,26.64,73.36
+homicidios,27.4391,17.6251,21.03,41.26,58.74
+poblacion,983090.2216,979447.5807,84550.6971,99.26,0.74
+empleo_formal_privado_publico,231414.8099,230051.2905,25084.2181,98.83,1.17
+empleo_privado,195038.8441,193907.6671,20975.3988,98.84,1.16
+empleo_publico,37492.7517,37181.1567,4823.6929,98.34,1.66
+razon_empleo_formal_priv_pub_poblacion,0.0552,0.0535,0.0135,93.98,6.02
+participacion_empleo_privado_pct,15.4084,15.0117,3.4739,94.92,5.08

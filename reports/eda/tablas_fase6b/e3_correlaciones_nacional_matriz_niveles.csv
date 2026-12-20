@@ -1,0 +1,8 @@
+variable,tasa_mensual_no_anualizada_100k,ipc_general_var_mensual_pct,ipc_general_var_anual_pct,ipc_alimentos_var_anual_pct,razon_empleo_formal_sin_ssc_poblacion_nac,participacion_empleo_joven_sin_ssc_pct,salario_promedio_real
+tasa_mensual_no_anualizada_100k,1.0,0.0056,0.1459,0.3352,-0.3012,-0.387,0.3547
+ipc_general_var_mensual_pct,0.0056,1.0,0.4564,0.3787,-0.0549,0.3143,-0.3008
+ipc_general_var_anual_pct,0.1459,0.4564,1.0,0.8704,0.0304,0.6752,-0.6119
+ipc_alimentos_var_anual_pct,0.3352,0.3787,0.8704,1.0,-0.1162,0.4308,-0.4369
+razon_empleo_formal_sin_ssc_poblacion_nac,-0.3012,-0.0549,0.0304,-0.1162,1.0,0.0652,0.2031
+participacion_empleo_joven_sin_ssc_pct,-0.387,0.3143,0.6752,0.4308,0.0652,1.0,-0.9229
+salario_promedio_real,0.3547,-0.3008,-0.6119,-0.4369,0.2031,-0.9229,1.0
