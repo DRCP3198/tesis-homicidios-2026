@@ -1,0 +1,21 @@
+dpa_canton,provincia_etiqueta,canton_etiqueta,periodo,homicidios,poblacion,tasa_mensual_no_anualizada_100k,atipico_iqr,z_mod_positivos
+0705,El Oro,Chilla,2019-08,2,2452,81.5661,True,37.526
+2107,Sucumbíos,Cuyabeno,2010-04,5,6809,73.4322,True,33.673
+0115,Azuay,Camilo Ponce Enríquez,2024-06,18,24624,73.0994,True,33.515
+0207,Bolívar,Las Naves,2023-11,5,7255,68.918,True,31.535
+0106,Azuay,Pucará,2024-08,6,9825,61.0687,True,27.817
+0115,Azuay,Camilo Ponce Enríquez,2024-07,15,24624,60.9162,True,27.744
+2105,Sucumbíos,Sucumbíos,2020-08,2,3344,59.8086,True,27.22
+1411,Morona Santiago,Pablo Sexto,2010-05,1,1802,55.4939,True,25.176
+0207,Bolívar,Las Naves,2024-03,4,7297,54.817,True,24.855
+1411,Morona Santiago,Pablo Sexto,2013-05,1,1932,51.7598,True,23.407
+1411,Morona Santiago,Pablo Sexto,2016-02,1,2065,48.4262,True,21.828
+1410,Morona Santiago,Logroño,2011-07,3,6357,47.1921,True,21.244
+1204,Los Ríos,Puebloviejo,2023-11,21,44952,46.7165,True,21.018
+1204,Los Ríos,Puebloviejo,2024-07,20,45370,44.082,True,19.77
+2107,Sucumbíos,Cuyabeno,2010-03,3,6809,44.0593,True,19.76
+1115,Loja,Quilanga,2012-03,2,4617,43.3182,True,19.409
+1411,Morona Santiago,Pablo Sexto,2023-11,1,2341,42.7168,True,19.124
+0207,Bolívar,Las Naves,2024-11,3,7297,41.1128,True,18.364
+1204,Los Ríos,Puebloviejo,2023-06,18,44952,40.0427,True,17.857
+0903,Guayas,Balao,2024-08,11,27635,39.8046,True,17.744

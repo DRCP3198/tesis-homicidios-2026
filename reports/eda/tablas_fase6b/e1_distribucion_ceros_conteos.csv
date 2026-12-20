@@ -1,0 +1,5 @@
+escala,n_observaciones,suma_homicidios,media_conteo,varianza_conteo,indice_dispersion_var_media,n_ceros,pct_ceros,n_uno,pct_uno,n_2_a_5,pct_2_a_5,n_6_a_10,pct_6_a_10,n_11_a_50,pct_11_a_50,n_mayor_50,pct_mayor_50,max_conteo
+nacional_mensual,180,38565,214.25,33993.831,158.6643,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,180,100.0,807
+provincial_mensual,4140,38565,9.3152,752.9064,80.8254,937,22.63,827,19.98,1157,27.95,392,9.47,687,16.59,140,3.38,390
+cantonal_mensual,39240,38565,0.9828,35.4187,36.0386,29422,74.98,5022,12.8,3492,8.9,675,1.72,571,1.46,58,0.15,232
+cantonal_anual,3270,38565,11.7936,4676.5542,396.534,1070,32.72,544,16.64,766,23.43,318,9.72,442,13.52,130,3.98,2315

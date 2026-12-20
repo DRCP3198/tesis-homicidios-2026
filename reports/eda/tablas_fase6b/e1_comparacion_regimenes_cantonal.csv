@@ -1,0 +1,4 @@
+regimen,n_obs_canton_mes,total_homicidios,pct_homicidios_total,cantones_con_eventos,pct_cantones_con_eventos,pct_ceros_mensual,pct_ceros_anual,tasa_mensual_media_100k,tasa_mensual_p95_100k,tasa_anual_media_100k,tasa_anual_mediana_100k,tasa_anual_max_100k
+2010-2017,20928,12875,33.39,208,95.41,77.21,34.0,0.7485,4.2965,8.9821,4.6886,205.6102
+2018-2020,7848,3531,9.16,181,83.03,80.1,34.4,0.518,3.1081,6.2155,3.9608,81.5661
+2021-2024,10464,22159,57.46,196,89.91,66.69,28.9,1.7952,9.4227,21.5425,8.2039,269.176

@@ -1,0 +1,4 @@
+regimen,n_obs_prov_mes,total_homicidios,pct_homicidios_total,homicidios_media,homicidios_mediana,tasa_media_100k,tasa_mediana_100k,tasa_iqr_100k,tasa_max_100k,pct_ceros,razon_empleo_prov_media
+2010-2017,2208,12875,33.39,5.831,2.0,0.7845,0.5157,0.8394,10.1176,23.69,0.1118
+2018-2020,828,3531,9.16,4.264,1.0,0.4906,0.4192,0.7668,3.4982,28.62,0.1165
+2021-2024,1104,22159,57.46,20.072,3.0,1.8893,0.8698,2.288,15.003,16.03,0.1149

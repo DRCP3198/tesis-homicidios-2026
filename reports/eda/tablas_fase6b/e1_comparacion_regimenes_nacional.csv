@@ -1,0 +1,6 @@
+tipo_corte,periodo_grupo,n_meses,total_homicidios,pct_homicidios_total,homicidios_media_mes,homicidios_mediana_mes,homicidios_std_mes,tasa_media_mes_100k,tasa_mediana_mes_100k,tasa_iqr_mes_100k,tasa_min_mes_100k,tasa_max_mes_100k,ipc_var_anual_media_pct,razon_empleo_formal_media,salario_real_media_usd
+regimen_temporal,2010-2017,96,12875,33.39,134.11,127.0,53.27,0.8615,0.8118,0.6241,0.3332,1.7835,3.196,0.1679,755.89
+regimen_temporal,2018-2020,36,3531,9.16,98.08,93.5,20.45,0.5665,0.5344,0.1586,0.4164,0.8973,-0.098,0.1659,813.77
+regimen_temporal,2021-2024,48,22159,57.46,461.65,481.0,193.54,2.5942,2.7105,1.6793,0.6938,4.5324,1.844,0.1601,834.26
+ventana_tesis,plan_2010_2023,168,31604,81.95,188.12,131.5,160.16,1.1238,0.8166,0.7716,0.3332,4.5324,2.221,0.1655,784.87
+ventana_tesis,extension_2024,12,6961,18.05,580.08,599.5,85.37,3.2341,3.3423,0.5408,2.1409,3.8246,1.549,0.1636,837.29
