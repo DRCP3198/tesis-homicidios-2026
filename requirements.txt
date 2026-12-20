@@ -22,7 +22,15 @@ matplotlib>=3.9
 # ── DESARROLLO ──
 pytest>=8.0
 
-# ── AUDITORÍA EXÓGENAS (FASE 6) ──
+# ── AUDITORÍA EXÓGENAS (FASE 6A) ──
 openpyxl>=3.1,<4.0
+
+# ── EDA MULTIVARIABLE Y ESTADÍSTICA ESPACIAL (FASE 6B) ──
+scipy>=1.14
+statsmodels>=0.14
+scikit-learn>=1.5
+seaborn>=0.13
+libpysal>=4.12
+esda>=2.6
 
 
