@@ -1,7 +1,12 @@
 # Informe Técnico — Fase 6B, Etapa 4: Análisis de Dependencia Espacial
 
 **Tesis:** *Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador*  
-**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = 999`, `semilla = 42`, `alpha = 0.05`, pruebas locales `alternative = two-sided` (`libpysal` + `esda`).
+**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = 999`, `semilla = 42`, `alpha = 0.05`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` (`libpysal` + `esda`).
+
+> **Distinción metodológica crítica (Resultados Inferenciales vs. Exploratorios):**
+> - **Evidencia inferencial confirmada (escala global):** La autocorrelación espacial **global** cantonal (`Moran_Rate` anual `2010–2024` y por regímenes) es una prueba única por mapa y resulta **estadísticamente significativa** en los 15 años y en los 5 cortes temporales (`p_sim ≤ 0.003`).
+> - **Evidencia inferencial confirmada (escala local tras FDR-BH):** Al corregir por pruebas múltiples con Benjamini-Hochberg (`alpha = 0.05`) sobre cada familia de `218` cantones (`23` provincias en escala provincial), **`0` cantones resultan significativos en LISA (`Moran_Local_Rate`)**, **`0` cantones resultan significativos en Getis-Ord `Gi*`** y **`0` provincias resultan significativas en LISA provincial**. En consecuencia, **no se declaran clústeres ni hotspots locales confirmados inferencialmente tras ajuste FDR** bajo la especificación actual (`M = 999`).
+> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.
 
 ---
 
@@ -18,7 +23,7 @@
 
 ---
 
-## 2. Autocorrelación espacial global: I de Moran y `Moran_Rate` (Assunção–Reis)
+## 2. Autocorrelación espacial global (evidencia inferencial confirmada): I de Moran y `Moran_Rate`
 
 > **Justificación de `Moran_Rate`:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas.
 
@@ -64,90 +69,142 @@
 
 ---
 
-## 3. Clústeres espaciales locales: LISA (`Moran_Local_Rate`) y Getis-Ord `Gi*`
+## 3. Auditoría de pruebas múltiples (FDR-BH) y definición de familias de hipótesis
 
-### 3.1 Evolución de la distribución de cantones y homicidios por clúster LISA (`p_sim < 0.05`)
+### 3.1 Definición y justificación de la familia primaria de hipótesis
 
-| corte | cluster_lisa | n_cantones | pct_cantones | homicidios | pct_homicidios | tasa_eb_mediana_100k |
-| --- | --- | --- | --- | --- | --- | --- |
-| 2010-2017 | HH | 13 | 5.9600 | 1,286 | 9.9900 | 22.0210 |
-| 2010-2017 | LL | 29 | 13.3000 | 436 | 3.3900 | 4.2820 |
-| 2010-2017 | HL | 1 | 0.4600 | 3 | 0.0200 | 14.1770 |
-| 2010-2017 | LH | 1 | 0.4600 | 5 | 0.0400 | 4.4690 |
-| 2010-2017 | NS | 174 | 79.8200 | 11,145 | 86.5600 | 6.8280 |
-| 2018-2020 | HH | 10 | 4.5900 | 226 | 6.4000 | 12.0350 |
-| 2018-2020 | LL | 27 | 12.3900 | 95 | 2.6900 | 4.1110 |
-| 2018-2020 | HL | 4 | 1.8300 | 54 | 1.5300 | 8.3260 |
-| 2018-2020 | LH | 1 | 0.4600 | 7 | 0.2000 | 5.7440 |
-| 2018-2020 | NS | 176 | 80.7300 | 3,149 | 89.1800 | 5.6860 |
-| 2021-2024 | HH | 22 | 10.0900 | 11,569 | 52.2100 | 53.4370 |
-| 2021-2024 | LL | 44 | 20.1800 | 1,300 | 5.8700 | 5.2260 |
-| 2021-2024 | HL | 0 | 0.0000 | 0 | 0.0000 | — |
-| 2021-2024 | LH | 1 | 0.4600 | 18 | 0.0800 | 12.4070 |
-| 2021-2024 | NS | 151 | 69.2700 | 9,272 | 41.8400 | 12.1920 |
-| 2010-2024_completo | HH | 23 | 10.5500 | 17,544 | 45.4900 | 25.7210 |
-| 2010-2024_completo | LL | 41 | 18.8100 | 3,745 | 9.7100 | 3.7260 |
-| 2010-2024_completo | HL | 1 | 0.4600 | 4 | 0.0100 | 13.4700 |
-| 2010-2024_completo | LH | 2 | 0.9200 | 69 | 0.1800 | 9.8640 |
-| 2010-2024_completo | NS | 151 | 69.2700 | 17,203 | 44.6100 | 7.8510 |
+- **Familia primaria adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).
+- **Fundamento estadístico y sustantivo:**
+  1. Cada régimen temporal (`2010–2017`, `2018–2020`, `2021–2024`) corresponde a un régimen estructural distinto (confirmado en las Etapas 1–2) y plantea una pregunta cartográfica independiente (mapa local del régimen), acorde con la práctica estándar en econometría espacial local (Anselin, 1995; Caldas de Castro y Singer, 2006).
+  2. El corte `2010–2024_completo` es la **unión agregada** de los tres regímenes disjuntos; agrupar los cuatro cortes en una única familia de `872` pruebas (`4 × 218`) duplicaría la información de los mismos `38,565` homicidios e introduciría dependencia redundante artificial.
+  3. `Moran_Local_Rate` (autocorrelación espacial local bivariada entre unidad y vecindario) y Getis-Ord `Gi*` (concentración espacial local de tasas suavizadas) contrastan hipótesis nulas distintas, por lo que forman familias separadas.
+- **Verificación de neutralidad (sin sesgo de selección por significancia):** La familia por corte (`m = 218`) **no** fue elegida para obtener más resultados significativos. Como muestra la auditoría de sensibilidad inferior, bajo **las tres definiciones posibles** (`m = 218` por corte, `m = 654` sobre los 3 regímenes disjuntos y `m = 872` sobre los 4 cortes), el número de cantones que supera FDR-BH al 5% es exactamente el mismo:
+  - *Sensibilidad `m = 654` (3 regímenes disjuntos):* LISA FDR<0.05 = **`0`** (`p_fdr_min = 0.0755`); `Gi*` FDR<0.05 = **`0`** (`p_fdr_min = 0.0818`).
+  - *Sensibilidad `m = 872` (4 cortes conjuntos):* LISA FDR<0.05 = **`0`** (`p_fdr_min = 0.0688`); `Gi*` FDR<0.05 = **`0`** (`p_fdr_min = 0.0769`).
+- **Limitación de resolución discreta de permutaciones (`M = 999`):** Con `M = 999` permutaciones y prueba bilateral (`alternative = two-sided`), el valor `p_sim` discreto mínimo alcanzable en `esda` es `0.003` (en `2021–2024`, `12` cantones alcanzan exactamente ese piso en LISA, arrojando `p_fdr = 0.003 × 218 / 12 = 0.0545 > 0.05`, y `6` cantones en `Gi*`, arrojando `p_fdr_min = 0.0898 > 0.05`). Esta cota discreta limita la potencia bajo FDR con `M = 999`; no obstante, manteniendo intacta la especificación reproducible de la Fase 6B, se reporta con rigor que **ningún cantón supera el umbral inferencial FDR del 5%**.
 
-### 3.2 Focos críticos `HH` (Alto-Alto) en el régimen de escalada (`2021–2024`, top 20 por homicidios)
+### 3.2 Tabla de auditoría: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)
 
-| dpa_canton | provincia_etiqueta | canton_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_p_sim | lisa_p_fdr | gi_star_categoria |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0901 | Guayas | Guayaquil | 6,535 | 55.9182 | 55.9093 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 0907 | Guayas | Durán | 1,122 | 87.8293 | 87.6440 | 0.0090 | 0.0727 | Hotspot (99%) |
-| 0701 | El Oro | Machala | 678 | 53.4000 | 53.3269 | 0.0370 | 0.1367 | Hotspot (95%) |
-| 1205 | Los Ríos | Quevedo | 631 | 71.4218 | 71.2317 | 0.0070 | 0.0694 | Hotspot (99%) |
-| 0911 | Guayas | Naranjal | 357 | 98.6897 | 97.9161 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 0910 | Guayas | Milagro | 345 | 40.5291 | 40.4833 | 0.0490 | 0.1594 | NS |
-| 1204 | Los Ríos | Puebloviejo | 267 | 148.8427 | 146.1549 | 0.0110 | 0.0774 | Hotspot (95%) |
-| 0920 | Guayas | San Jacinto De Yaguachi | 210 | 68.4514 | 67.9490 | 0.0070 | 0.0694 | Hotspot (99%) |
-| 1207 | Los Ríos | Ventanas | 180 | 57.1467 | 56.8057 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 0706 | El Oro | El Guabo | 167 | 66.5800 | 65.9982 | 0.0050 | 0.0606 | Hotspot (99%) |
-| 0908 | Guayas | El Empalme | 149 | 42.7191 | 42.5823 | 0.0230 | 0.1045 | Hotspot (95%) |
-| 1208 | Los Ríos | Vinces | 145 | 42.3570 | 42.2220 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 0916 | Guayas | Samborondón | 124 | 30.0230 | 30.0349 | 0.0250 | 0.1112 | Hotspot (95%) |
-| 0909 | Guayas | El Triunfo | 123 | 48.1432 | 47.8696 | 0.0130 | 0.0787 | Hotspot (95%) |
-| 0115 | Azuay | Camilo Ponce Enríquez | 116 | 120.6988 | 116.9563 | 0.0090 | 0.0727 | Hotspot (95%) |
-| 0903 | Guayas | Balao | 96 | 88.8132 | 86.6613 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 1212 | Los Ríos | Mocache | 79 | 45.0749 | 44.7507 | 0.0090 | 0.0727 | Hotspot (95%) |
-| 1202 | Los Ríos | Baba | 71 | 37.2962 | 37.1649 | 0.0030 | 0.0545 | Hotspot (99%) |
-| 1206 | Los Ríos | Urdaneta | 70 | 50.0762 | 49.5264 | 0.0070 | 0.0694 | Hotspot (95%) |
-| 0902 | Guayas | Alfredo Baquerizo Moreno (Juján) | 58 | 54.4264 | 53.5470 | 0.0410 | 0.1419 | Hotspot (95%) |
-
-### 3.3 Contraste a escala provincial (`2021–2024`, 23 provincias)
-
-> **Nota metodológica:** Con `N = 23` provincias la potencia estadística de las pruebas locales LISA es limitada; se reporta como referencia macro-regional complementaria a la granularidad cantonal (`218` unidades).
-
-| dpa_provin | provincia_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_Is | lisa_p_sim | lisa_cluster_5pct |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 12 | Los Ríos | 2,414 | 63.0235 | 62.9725 | 0.3497 | 0.4630 | NS |
-| 08 | Esmeraldas | 1,420 | 59.4378 | 59.3653 | -0.6174 | 0.4790 | NS |
-| 09 | Guayas | 10,181 | 54.5172 | 54.5095 | 0.5954 | 0.1050 | NS |
-| 07 | El Oro | 1,590 | 53.4758 | 53.4298 | -0.0130 | 0.9520 | NS |
-| 21 | Sucumbíos | 371 | 44.8847 | 44.7837 | -0.6445 | 0.1490 | NS |
-| 13 | Manabí | 2,528 | 37.6534 | 37.6475 | 0.8826 | 0.0030 | HH |
-| 24 | Santa Elena | 601 | 37.5578 | 37.5335 | 0.8203 | 0.1350 | NS |
-| 03 | Cañar | 310 | 32.6188 | 32.6098 | -0.0145 | 0.9410 | NS |
-| 22 | Orellana | 196 | 26.0903 | 26.1318 | -0.0091 | 0.8690 | NS |
-| 23 | Santo Domingo de los Tsáchilas | 494 | 23.9245 | 23.9461 | 0.0340 | 0.1610 | NS |
-| 16 | Pastaza | 48 | 10.3485 | 10.6213 | 0.2997 | 0.2430 | NS |
-| 15 | Napo | 51 | 9.3937 | 9.6378 | 0.1802 | 0.3930 | NS |
-| 02 | Bolívar | 73 | 8.8875 | 9.0532 | -0.1355 | 0.6690 | NS |
-| 01 | Azuay | 279 | 8.4254 | 8.4676 | -0.0192 | 0.9770 | NS |
-| 14 | Morona Santiago | 62 | 7.7039 | 7.8820 | 0.5567 | 0.0330 | LL |
+| corte | familia_m | lisa_n_sig_nominal_5pct | lisa_n_sig_fdr_5pct | lisa_p_sim_min | lisa_p_fdr_min | gi_n_sig_nominal_5pct | gi_n_sig_fdr_5pct | gi_p_sim_min | gi_p_fdr_min |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2010-2017 | 218 | 44 | 0 | 0.0030 | 0.1526 | 45 | 0 | 0.0030 | 0.1211 |
+| 2018-2020 | 218 | 42 | 0 | 0.0030 | 0.0654 | 47 | 0 | 0.0030 | 0.0503 |
+| 2021-2024 | 218 | 67 | 0 | 0.0030 | 0.0545 | 67 | 0 | 0.0030 | 0.0898 |
+| 2010-2024_completo | 218 | 67 | 0 | 0.0030 | 0.0545 | 64 | 0 | 0.0030 | 0.0654 |
 
 ---
 
-## 4. Implicación para el modelado espaciotemporal (Fase 7)
+## 4. Análisis espacial local: contraste entre patrones exploratorios nominales y resultados inferenciales FDR-BH
 
-- La presencia sostenida y estadísticamente significativa de **autocorrelación espacial positiva (`Moran_Rate I > 0`, `p_sim = 0.001`)** y la concentración de una fracción dominante de los homicidios en un corredor espacial contiguo de clústeres `HH` confirman que los cantones **no son observaciones espacialmente independientes**.
-- En consecuencia, el modelado de la Fase 7 deberá incorporar explícitamente estructura espacial (rezagos espaciales `W · y`, efectos aleatorios espaciales o arquitecturas espaciotemporales / panel espacial) y considerar tasas suavizadas o modelos de conteo con *offset* poblacional para proteger las estimaciones frente a la inflación de ceros y los números pequeños.
+### 4.1 LISA cantonal (`Moran_Local_Rate`): distribución nominal exploratoria vs. inferencial FDR-BH
+
+| corte | cluster_lisa | n_cantones | pct_cantones | homicidios | pct_homicidios | tasa_eb_mediana_100k | n_cantones_fdr | pct_cantones_fdr | homicidios_fdr | pct_homicidios_fdr |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2010-2017 | HH | 13 | 5.9600 | 1,286 | 9.9900 | 22.0210 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | LL | 29 | 13.3000 | 436 | 3.3900 | 4.2820 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | HL | 1 | 0.4600 | 3 | 0.0200 | 14.1770 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | LH | 1 | 0.4600 | 5 | 0.0400 | 4.4690 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | NS | 174 | 79.8200 | 11,145 | 86.5600 | 6.8280 | 218 | 100.0000 | 12,875 | 100.0000 |
+| 2018-2020 | HH | 10 | 4.5900 | 226 | 6.4000 | 12.0350 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | LL | 27 | 12.3900 | 95 | 2.6900 | 4.1110 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | HL | 4 | 1.8300 | 54 | 1.5300 | 8.3260 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | LH | 1 | 0.4600 | 7 | 0.2000 | 5.7440 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | NS | 176 | 80.7300 | 3,149 | 89.1800 | 5.6860 | 218 | 100.0000 | 3,531 | 100.0000 |
+| 2021-2024 | HH | 22 | 10.0900 | 11,569 | 52.2100 | 53.4370 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | LL | 44 | 20.1800 | 1,300 | 5.8700 | 5.2260 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | HL | 0 | 0.0000 | 0 | 0.0000 | — | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | LH | 1 | 0.4600 | 18 | 0.0800 | 12.4070 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | NS | 151 | 69.2700 | 9,272 | 41.8400 | 12.1920 | 218 | 100.0000 | 22,159 | 100.0000 |
+| 2010-2024_completo | HH | 23 | 10.5500 | 17,544 | 45.4900 | 25.7210 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | LL | 41 | 18.8100 | 3,745 | 9.7100 | 3.7260 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | HL | 1 | 0.4600 | 4 | 0.0100 | 13.4700 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | LH | 2 | 0.9200 | 69 | 0.1800 | 9.8640 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | NS | 151 | 69.2700 | 17,203 | 44.6100 | 7.8510 | 218 | 100.0000 | 38,565 | 100.0000 |
+
+### 4.2 Getis-Ord `Gi*` cantonal (sobre tasa EB): distribución nominal exploratoria vs. inferencial FDR-BH
+
+| corte | categoria_gi_star | n_cantones_nominal | pct_cantones_nominal | homicidios_nominal | pct_homicidios_nominal | n_cantones_fdr | pct_cantones_fdr | homicidios_fdr | pct_homicidios_fdr |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2010-2017 | Hotspot (99%) | 4 | 1.8300 | 661 | 5.1300 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | Hotspot (95%) | 13 | 5.9600 | 1,056 | 8.2000 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | Coldspot (95%) | 20 | 9.1700 | 203 | 1.5800 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | Coldspot (99%) | 8 | 3.6700 | 218 | 1.6900 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2017 | NS | 173 | 79.3600 | 10,737 | 83.3900 | 218 | 100.0000 | 12,875 | 100.0000 |
+| 2018-2020 | Hotspot (99%) | 5 | 2.2900 | 135 | 3.8200 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | Hotspot (95%) | 10 | 4.5900 | 232 | 6.5700 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | Coldspot (95%) | 17 | 7.8000 | 21 | 0.5900 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | Coldspot (99%) | 15 | 6.8800 | 135 | 3.8200 | 0 | 0.0000 | 0 | 0.0000 |
+| 2018-2020 | NS | 171 | 78.4400 | 3,008 | 85.1900 | 218 | 100.0000 | 3,531 | 100.0000 |
+| 2021-2024 | Hotspot (99%) | 10 | 4.5900 | 9,514 | 42.9400 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | Hotspot (95%) | 11 | 5.0500 | 1,691 | 7.6300 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | Coldspot (95%) | 38 | 17.4300 | 318 | 1.4400 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | Coldspot (99%) | 8 | 3.6700 | 990 | 4.4700 | 0 | 0.0000 | 0 | 0.0000 |
+| 2021-2024 | NS | 151 | 69.2700 | 9,646 | 43.5300 | 218 | 100.0000 | 22,159 | 100.0000 |
+| 2010-2024_completo | Hotspot (99%) | 7 | 3.2100 | 11,737 | 30.4300 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | Hotspot (95%) | 14 | 6.4200 | 5,064 | 13.1300 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | Coldspot (95%) | 24 | 11.0100 | 341 | 0.8800 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | Coldspot (99%) | 19 | 8.7200 | 783 | 2.0300 | 0 | 0.0000 | 0 | 0.0000 |
+| 2010-2024_completo | NS | 154 | 70.6400 | 20,640 | 53.5200 | 218 | 100.0000 | 38,565 | 100.0000 |
+
+### 4.3 Patrón exploratorio nominal `HH` en el régimen `2021–2024` (sin confirmación inferencial FDR; top 20 por homicidios)
+
+> **Advertencia inferencial:** Los `22` cantones clasificados como `HH` nominal (`p_sim < 0.05`, `52.21%` de los homicidios del régimen `2021–2024`) **NO superan el umbral `p_fdr < 0.05`** (`lisa_cluster_fdr_5pct = NS` y `gi_star_categoria_fdr = NS` en todos los casos). Se reportan únicamente como caracterización exploratoria del corredor de alta incidencia, no como clústeres o hotspots confirmados inferencialmente tras ajuste por pruebas múltiples.
+
+| dpa_canton | provincia_etiqueta | canton_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_p_sim | lisa_p_fdr | lisa_cluster_fdr_5pct | gi_star_categoria | gi_star_p_fdr | gi_star_categoria_fdr |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0901 | Guayas | Guayaquil | 6,535 | 55.9182 | 55.9093 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0907 | Guayas | Durán | 1,122 | 87.8293 | 87.6440 | 0.0090 | 0.0727 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0701 | El Oro | Machala | 678 | 53.4000 | 53.3269 | 0.0370 | 0.1367 | NS | Hotspot (95%) | 0.1488 | NS |
+| 1205 | Los Ríos | Quevedo | 631 | 71.4218 | 71.2317 | 0.0070 | 0.0694 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0911 | Guayas | Naranjal | 357 | 98.6897 | 97.9161 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0910 | Guayas | Milagro | 345 | 40.5291 | 40.4833 | 0.0490 | 0.1594 | NS | NS | 0.1954 | NS |
+| 1204 | Los Ríos | Puebloviejo | 267 | 148.8427 | 146.1549 | 0.0110 | 0.0774 | NS | Hotspot (95%) | 0.1174 | NS |
+| 0920 | Guayas | San Jacinto De Yaguachi | 210 | 68.4514 | 67.9490 | 0.0070 | 0.0694 | NS | Hotspot (99%) | 0.0898 | NS |
+| 1207 | Los Ríos | Ventanas | 180 | 57.1467 | 56.8057 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0706 | El Oro | El Guabo | 167 | 66.5800 | 65.9982 | 0.0050 | 0.0606 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0908 | Guayas | El Empalme | 149 | 42.7191 | 42.5823 | 0.0230 | 0.1045 | NS | Hotspot (95%) | 0.1325 | NS |
+| 1208 | Los Ríos | Vinces | 145 | 42.3570 | 42.2220 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0916 | Guayas | Samborondón | 124 | 30.0230 | 30.0349 | 0.0250 | 0.1112 | NS | Hotspot (95%) | 0.1174 | NS |
+| 0909 | Guayas | El Triunfo | 123 | 48.1432 | 47.8696 | 0.0130 | 0.0787 | NS | Hotspot (95%) | 0.1090 | NS |
+| 0115 | Azuay | Camilo Ponce Enríquez | 116 | 120.6988 | 116.9563 | 0.0090 | 0.0727 | NS | Hotspot (95%) | 0.1308 | NS |
+| 0903 | Guayas | Balao | 96 | 88.8132 | 86.6613 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 1212 | Los Ríos | Mocache | 79 | 45.0749 | 44.7507 | 0.0090 | 0.0727 | NS | Hotspot (95%) | 0.1043 | NS |
+| 1202 | Los Ríos | Baba | 71 | 37.2962 | 37.1649 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 1206 | Los Ríos | Urdaneta | 70 | 50.0762 | 49.5264 | 0.0070 | 0.0694 | NS | Hotspot (95%) | 0.1043 | NS |
+| 0902 | Guayas | Alfredo Baquerizo Moreno (Juján) | 58 | 54.4264 | 53.5470 | 0.0410 | 0.1419 | NS | Hotspot (95%) | 0.1533 | NS |
+
+### 4.4 Contraste a escala provincial (`2021–2024`, 23 provincias — nominal vs. FDR-BH)
+
+> **Nota metodológica:** Con `N = 23` provincias la potencia estadística local es reducida; además, tras el ajuste FDR-BH sobre la familia de `23` provincias, **`0` provincias resultan significativas** (`lisa_cluster_fdr_5pct = NS` en los cuatro cortes).
+
+| dpa_provin | provincia_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_Is | lisa_p_sim | lisa_p_fdr | lisa_cluster_5pct | lisa_cluster_fdr_5pct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 12 | Los Ríos | 2,414 | 63.0235 | 62.9725 | 0.3497 | 0.4630 | 0.8475 | NS | NS |
+| 08 | Esmeraldas | 1,420 | 59.4378 | 59.3653 | -0.6174 | 0.4790 | 0.8475 | NS | NS |
+| 09 | Guayas | 10,181 | 54.5172 | 54.5095 | 0.5954 | 0.1050 | 0.4629 | NS | NS |
+| 07 | El Oro | 1,590 | 53.4758 | 53.4298 | -0.0130 | 0.9520 | 0.9770 | NS | NS |
+| 21 | Sucumbíos | 371 | 44.8847 | 44.7837 | -0.6445 | 0.1490 | 0.4629 | NS | NS |
+| 13 | Manabí | 2,528 | 37.6534 | 37.6475 | 0.8826 | 0.0030 | 0.0690 | HH | NS |
+| 24 | Santa Elena | 601 | 37.5578 | 37.5335 | 0.8203 | 0.1350 | 0.4629 | NS | NS |
+| 03 | Cañar | 310 | 32.6188 | 32.6098 | -0.0145 | 0.9410 | 0.9770 | NS | NS |
+| 22 | Orellana | 196 | 26.0903 | 26.1318 | -0.0091 | 0.8690 | 0.9770 | NS | NS |
+| 23 | Santo Domingo de los Tsáchilas | 494 | 23.9245 | 23.9461 | 0.0340 | 0.1610 | 0.4629 | NS | NS |
+| 16 | Pastaza | 48 | 10.3485 | 10.6213 | 0.2997 | 0.2430 | 0.5819 | NS | NS |
+| 15 | Napo | 51 | 9.3937 | 9.6378 | 0.1802 | 0.3930 | 0.8217 | NS | NS |
+| 02 | Bolívar | 73 | 8.8875 | 9.0532 | -0.1355 | 0.6690 | 0.9051 | NS | NS |
+| 01 | Azuay | 279 | 8.4254 | 8.4676 | -0.0192 | 0.9770 | 0.9770 | NS | NS |
+| 14 | Morona Santiago | 62 | 7.7039 | 7.8820 | 0.5567 | 0.0330 | 0.2530 | LL | NS |
 
 ---
 
-## 5. Artefactos generados en la Etapa 4
+## 5. Implicación para el modelado espaciotemporal (Fase 7)
+
+- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, `p_sim = 0.001` en `2021–2024` y significativa en los 15 años `2010–2024`, robusta frente a `KNN-6`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.
+- **Lectura cautelosa de la escala local:** Aunque los mapas locales nominales (`p_sim < 0.05`) sugieren de forma exploratoria una fuerte concentración en el eje costero (`Guayas–Los Ríos–El Oro`), **ningún cantón individual queda confirmado inferencialmente tras FDR-BH con `M = 999`**. Por tanto, la Fase 7 debe introducir estructura espacial **a nivel de todo el sistema de 218 cantones** (matriz `W` topológica, rezagos espaciales `W · y`, efectos aleatorios espaciales o modelos espaciotemporales de conteo con *offset* poblacional), evitando decisiones de modelado basadas en etiquetas locales nominales tratadas como certeza inferencial.
+
+---
+
+## 6. Artefactos generados en la Etapa 4
 
 ### Tablas reproducibles (`reports/eda/tablas_fase6b/`)
 
@@ -157,6 +214,7 @@
 - `e4_moran_global_anual_cantonal.csv`
 - `e4_moran_global_regimenes.csv`
 - `e4_resumen_clusters_lisa_por_regimen.csv`
+- `e4_resumen_gi_star_por_regimen.csv`
 - `e4_metadatos_validacion.json`
 
 ### Figuras en alta resolución 300 DPI (`reports/figuras/fase6b/`)

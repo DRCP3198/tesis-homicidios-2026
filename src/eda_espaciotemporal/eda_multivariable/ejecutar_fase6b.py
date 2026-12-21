@@ -253,6 +253,10 @@ def construir_decisiones_fase7(
     hh_2124 = res_e4.tablas["e4_resumen_clusters_lisa_por_regimen"].loc[
         lambda d: (d["corte"] == "2021-2024") & (d["cluster_lisa"] == "HH")
     ].iloc[0]
+    df_lisa_2124 = res_e4.tablas["e4_lisa_y_gi_cantonal_regimenes"].loc[
+        lambda d: d["corte"] == "2021-2024"
+    ]
+    aud_fdr = res_e4.metadatos_validacion["auditoria_pruebas_multiples"]
 
     return {
         "invariantes_datos": {
@@ -292,8 +296,25 @@ def construir_decisiones_fase7(
             "islas_topologicas_queen_cantonal": 0,
             "moran_rate_I_cantonal_2021_2024": round(moran_2124_q, 4),
             "moran_rate_p_provincial_2021_2024": round(moran_2124_p, 4),
-            "n_cantones_hh_2021_2024": int(hh_2124["n_cantones"]),
-            "pct_homicidios_hh_2021_2024": round(float(hh_2124["pct_homicidios"]), 2),
+            "metodo_ajuste_local": aud_fdr["metodo"],
+            "familia_fdr_primaria": aud_fdr["definicion_familia_primaria"],
+            "tamano_familia_cantonal_m": int(aud_fdr["tamano_familia_cantonal_m"]),
+            "lisa_n_cantones_hh_nominal_exploratorio_2021_2024": int(hh_2124["n_cantones"]),
+            "lisa_pct_homicidios_hh_nominal_exploratorio_2021_2024": round(
+                float(hh_2124["pct_homicidios"]), 2
+            ),
+            "lisa_n_cantones_sig_fdr_2021_2024": int(df_lisa_2124["lisa_sig_fdr_5pct"].sum()),
+            "lisa_n_cantones_hh_fdr_2021_2024": int(hh_2124["n_cantones_fdr"]),
+            "gi_star_n_hotspots_nominal_exploratorio_2021_2024": int(
+                df_lisa_2124["gi_star_categoria"].str.startswith("Hotspot").sum()
+            ),
+            "gi_star_n_coldspots_nominal_exploratorio_2021_2024": int(
+                df_lisa_2124["gi_star_categoria"].str.startswith("Coldspot").sum()
+            ),
+            "gi_star_n_sig_fdr_2021_2024": int(df_lisa_2124["gi_star_sig_fdr_5pct"].sum()),
+            "sensibilidad_conjunta_m872": aud_fdr["sensibilidad_familias_conjuntas"][
+                "cuatro_cortes_m872"
+            ],
         },
     }
 
@@ -351,7 +372,7 @@ def renderizar_reporte_maestro(
         ]
     ]
 
-    # Top 5 cantones HH en 2021-2024 (Etapa 4)
+    # Top 10 cantones HH nominales exploratorios en 2021-2024 (Etapa 4, incluyendo p_fdr y estado FDR)
     top_hh = (
         res_e4.tablas["e4_lisa_y_gi_cantonal_regimenes"]
         .loc[lambda d: (d["corte"] == "2021-2024") & (d["lisa_cluster_5pct"] == "HH")]
@@ -365,7 +386,11 @@ def renderizar_reporte_maestro(
                 "tasa_anual_media_100k",
                 "tasa_eb_100k",
                 "lisa_p_sim",
+                "lisa_p_fdr",
+                "lisa_cluster_fdr_5pct",
                 "gi_star_categoria",
+                "gi_star_p_fdr",
+                "gi_star_categoria_fdr",
             ]
         ]
     )
@@ -435,13 +460,14 @@ def renderizar_reporte_maestro(
         f"  - *Provincial limpio:* `{mv['covariables_provincial_limpias_vif_lt_5']}` (VIF `1.55` pooled / `1.02` en `Δ1`; se descartan plazas absolutas cuya identidad `total = privado + publico` genera `VIF = ∞`).",
         f"- **Rezagos temporales sin fuga de datos (`k = 1..12`):** La señal rezagada más destacada sobre `Δ1(tasa)` corresponde a `{mv['mejor_rezago_ccf_nacional_diff1']['variable']}` en `lag = {mv['mejor_rezago_ccf_nacional_diff1']['lag_meses']}` meses (`r = {mv['mejor_rezago_ccf_nacional_diff1']['ccf_pearson']:.4f}`, `p_fdr = {mv['mejor_rezago_ccf_nacional_diff1']['p_fdr']:.4f}`), con atenuación tras preblanqueo AR (`p_fdr = 0.0576`). Ninguna prueba de precedencia temporal de Granger supera el umbral FDR del 5%. **Se reafirma que ninguna asociación estadística demuestra causalidad estructural.**",
         "",
-        "### 2.4 Etapa 4 — Dependencia espacial, desplazamiento de focos y efecto MAUP",
+        "### 2.4 Etapa 4 — Dependencia espacial, pruebas múltiples (FDR-BH) y efecto MAUP",
         "",
         f"- **Topología validada (`0` islas):** Construyendo contigüidad `Queen` por intersección geométrica planar (`EPSG:32717`), se garantiza **`{sp['islas_topologicas_queen_cantonal']}` islas** en `queen_cantonal`, `knn6_cantonal` y `queen_provincial`, corrigiendo el defecto de coincidencia bit a bit de vértices que excluía a `14` cantones (incluido Durán `0907`).",
-        f"- **Autocorrelación espacial cantonal intensa y creciente:** `Moran_Rate` (`Queen`, 218 cantones) es positivo y significativo en los 15 años (`2010–2024`), escalando hasta **`I = {sp['moran_rate_I_cantonal_2021_2024']:.4f}` (`p_sim = 0.001`)** en el régimen `2021–2024` (consistente con `KNN-6`). En contraste, a escala provincial (`N = 23`), `Moran_Rate` no resulta significativo (`p_sim = {sp['moran_rate_p_provincial_2021_2024']:.4f}`), demostrando un marcado **efecto de agregación (MAUP)** que respalda el modelado a granularidad cantonal.",
-        f"- **Desplazamiento del epicentro hacia el corredor costero:** Entre `2010–2017` y `2021–2024`, el clúster `HH` migra desde la frontera norte (`Esmeraldas`/`Sucumbíos`) hacia un corredor continuo en `Guayas–Los Ríos–El Oro–Azuay costero`, donde **`{sp['n_cantones_hh_2021_2024']}` cantones (`10.09%`)** concentran **`{sp['pct_homicidios_hh_2021_2024']:.2f}%` de los homicidios del país** (`11,569 / 22,159`).",
+        f"- **Evidencia inferencial global confirmada (`Moran_Rate`):** A escala cantonal (`218` unidades), `Moran_Rate` (`Queen`) es positivo y estadísticamente significativo en los 15 años (`2010–2024`, `p_sim ≤ 0.003`), escalando hasta **`I = {sp['moran_rate_I_cantonal_2021_2024']:.4f}` (`p_sim = 0.001`)** en `2021–2024` (robusto ante `KNN-6`). En contraste, a escala provincial (`N = 23`), `Moran_Rate` no resulta significativo (`p_sim = {sp['moran_rate_p_provincial_2021_2024']:.4f}`), demostrando un marcado **efecto de agregación (MAUP)** que respalda el modelado a granularidad cantonal.",
+        f"- **Evidencia inferencial local tras corrección por multiplicidad (`Benjamini-Hochberg`, familia primaria `m = {sp['tamano_familia_cantonal_m']}` por corte y estadístico):** Al ajustar por pruebas múltiples (`alpha = 0.05`), **`{sp['lisa_n_cantones_sig_fdr_2021_2024']}` cantones superan FDR-BH en LISA** y **`{sp['gi_star_n_sig_fdr_2021_2024']}` cantones superan FDR-BH en Getis-Ord `Gi*`** en `2021–2024` (resultado idéntico en todos los cortes y bajo sensibilidad conjunta `m = 872`, donde LISA FDR = `{sp['sensibilidad_conjunta_m872']['lisa_n_sig_fdr_5pct']}` y `Gi*` FDR = `{sp['sensibilidad_conjunta_m872']['gi_n_sig_fdr_5pct']}`). Por ello, **no se declaran clústeres LISA ni hotspots `Gi*` confirmados inferencialmente a nivel individual** con `M = 999` permutaciones.",
+        f"- **Patrón exploratorio nominal (`p_sim < 0.05`, sin ajuste FDR):** De forma estrictamente descriptiva y exploratoria, las clasificaciones nominales sugieren un desplazamiento del corredor de alta incidencia hacia el litoral centro-sur (`Guayas–Los Ríos–El Oro–Azuay costero`), donde **`{sp['lisa_n_cantones_hh_nominal_exploratorio_2021_2024']}` cantones `HH` nominales** concentran **`{sp['lisa_pct_homicidios_hh_nominal_exploratorio_2021_2024']:.2f}%`** de los homicidios de `2021–2024` y `Gi*` nominal señala `{sp['gi_star_n_hotspots_nominal_exploratorio_2021_2024']}` hotspots y `{sp['gi_star_n_coldspots_nominal_exploratorio_2021_2024']}` coldspots; todos figuran como `NS` tras ajuste FDR-BH.",
         "",
-        "**Top 10 cantones del núcleo `HH` en `2021–2024`:**",
+        "**Top 10 cantones del patrón exploratorio nominal `HH` en `2021–2024` (sin confirmación inferencial FDR-BH):**",
         "",
         _tabla_md(top_hh),
         "",
@@ -454,9 +480,9 @@ def renderizar_reporte_maestro(
         "| **Variable objetivo** | `tasa_mensual_no_anualizada_100k` (continua) y `homicidios_continental` (conteo + offset) | `tasa_mensual_no_anualizada_100k` y `homicidios` (con exposición `poblacion`) | `homicidios` con offset `log(poblacion)` o tasa suavizada EB (evitar tasas crudas sin ponderar) |",
         "| **Covariables válidas (`VIF < 5`, sin fuga)** | Bloque depurado `Δ1`: 6 variables núcleo IPC/REESS (4 en niveles); solo rezagos `t-k` (`k >= 1`) | `razon_empleo_formal_priv_pub_poblacion`, `participacion_empleo_privado_pct` (+ choques macro comunes con cautela) | **Sin exógenas socioeconómicas propias**; usar rezagos temporales (`y_{t-k}`), rezagos espaciales (`W · y_{t-k}`) y jerarquía provincial |",
         "| **Tratamiento temporal / quiebre** | Diferenciación `d = 1` (`D = 0` base, `D = 1` sensibilidad); indicador/régimen para quiebre `2021-01` | Efectos fijos provinciales + diferenciación `Δ1` / modelado de cambio de régimen | Modelos de conteo con sobredispersión e inflación de ceros (`ZINB` / Binomial Negativa / GNN-ST) |",
-        "| **Estructura espacial (`W`)** | No aplica (serie agregada) | Opcional (potencia limitada por `N = 23` y efecto MAUP) | **Obligatoria:** matriz `Queen` topológica (`0` islas, `EPSG:32717`) + sensibilidad `KNN-6` |",
+        "| **Estructura espacial (`W`)** | No aplica (serie agregada) | Opcional (potencia limitada por `N = 23` y efecto MAUP) | **Obligatoria (respaldada por `Moran_Rate` global):** matriz `Queen` topológica (`0` islas, `EPSG:32717`) + sensibilidad `KNN-6` |",
         "| **Escalamiento (regla anti-fuga)** | `StandardScaler` sobre `Δ1` (`RobustScaler` en niveles), ajustado **solo en `train`** | `RobustScaler` intra-train (por asimetría y extremos 2021–2024) | Transformación `log1p` / offset poblacional; nunca escalar con información futura |",
-        "| **Validación y sensibilidad** | Validación temporal progresiva (*walk-forward* / *rolling origin*); doble corte `plan_2010_2023` y `2010–2024` | Validación temporal por bloques respetando orden cronológico en las 23 provincias | Evaluación global + subconjunto de focos `HH` (métricas de conteo, tasa y localización top-k espacial) |",
+        "| **Validación y sensibilidad** | Validación temporal progresiva (*walk-forward* / *rolling origin*); doble corte `plan_2010_2023` y `2010–2024` | Validación temporal por bloques respetando orden cronológico en las 23 provincias | Evaluación global + métricas de localización top-k espacial (sin tratar etiquetas locales nominales como certeza inferencial) |",
         "",
         "### Restricciones metodológicas que se mantienen vigentes hacia la Fase 7",
         "1. **Cero mezcla de escalas:** Nunca replicar IPC nacional ni REESS provincial como covariables independientes sobre los 218 cantones.",

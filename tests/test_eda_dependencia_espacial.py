@@ -6,7 +6,15 @@ Verifica:
    0 islas topológicas sobre `EPSG:32717`.
 3. Moran global anual (`2010–2024`), Moran/Moran_Rate por regímenes, LISA local
    (`HH/LL/HL/LH/NS`) y Getis-Ord Gi* con conservación de los 38,565 homicidios.
-4. Inmutabilidad SHA-256 de Fase 6A (incluyendo GeoPackage), determinismo exacto
+4. Auditoría de pruebas múltiples (FDR-BH):
+   - Valores p ajustados finitos en [0, 1] y consistentes con Benjamini-Hochberg
+     en todos los 218 cantones (y 23 provincias) de cada familia definida.
+   - Coincidencia exacta entre categorías ajustadas y valores p ajustados.
+   - Ausencia de clústeres o hotspots declarados significativos tras FDR cuando
+     no superan el umbral alpha = 0.05.
+   - Conservación íntegra de los resultados nominales exploratorios originales.
+   - Coherencia entre tablas CSV, metadatos JSON e informe Markdown.
+5. Inmutabilidad SHA-256 de Fase 6A (incluyendo GeoPackage), determinismo exacto
    byte a byte con semilla fija y generación válida de 4 mapas/figuras PNG + reporte MD.
 """
 
@@ -16,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from statsmodels.stats.multitest import multipletests
 
 from src.eda_espaciotemporal.eda_multivariable.contratos_eda import (
     PATH_HOMI_FINAL,
@@ -30,10 +39,16 @@ from src.eda_espaciotemporal.eda_multivariable.contratos_eda import (
     cargar_insumos_fase6b,
 )
 from src.eda_espaciotemporal.eda_multivariable.dependencia_espacial import (
+    ALPHA_ESPACIAL,
+    ORDEN_CATEGORIAS_GI,
     ORDEN_CLUSTERS_LISA,
+    PERMUTACIONES_DEFAULT,
+    SEMILLA_ESPACIAL,
+    ajustar_fdr_bh,
     analizar_moran_global_anual,
     analizar_moran_y_local_por_regimen,
     calcular_tasa_bayesiano_empirico,
+    clasificar_gi_star,
     construir_geometrias_y_pesos,
     ejecutar_etapa4,
     main,
@@ -43,6 +58,21 @@ from src.eda_espaciotemporal.eda_multivariable.dependencia_espacial import (
 @pytest.fixture(scope="module")
 def insumos_geo():
     return cargar_insumos_fase6b(incluir_geometria=True)
+
+
+@pytest.fixture(scope="module")
+def resultado_etapa4_999(insumos_geo, tmp_path_factory: pytest.TempPathFactory):
+    """Ejecuta una sola vez la Etapa 4 con parámetros oficiales (M=999, seed=42) sin figuras."""
+    base = tmp_path_factory.mktemp("etapa4_fdr_999")
+    return ejecutar_etapa4(
+        tablas_dir=base / "tablas",
+        figuras_dir=base / "figuras",
+        report_path=base / "etapa4_dependencia_espacial.md",
+        datos=insumos_geo,
+        permutations=PERMUTACIONES_DEFAULT,
+        seed=SEMILLA_ESPACIAL,
+        generar_figuras=False,
+    )
 
 
 class TestBayesianoEmpiricoSintetico:
@@ -59,6 +89,163 @@ class TestBayesianoEmpiricoSintetico:
 
         with pytest.raises(ValueError, match="población > 0"):
             calcular_tasa_bayesiano_empirico(np.array([1]), np.array([0]))
+
+
+class TestAuditoriaPruebasMultiplesFDR:
+    def test_helpers_fdr_bh_y_clasificacion_gi_star_sinteticos(self) -> None:
+        # Validación de entradas inválidas
+        with pytest.raises(ValueError):
+            ajustar_fdr_bh(np.array([]))
+        with pytest.raises(ValueError):
+            ajustar_fdr_bh(np.array([-0.01, 0.2]))
+        with pytest.raises(ValueError):
+            ajustar_fdr_bh(np.array([0.1, 1.2]))
+
+        # Caso controlado con señales verdaderas (99% y 95% tras BH) y ruido
+        p_raw = np.array([0.0001, 0.015, 0.0002, 0.020, 0.5, 0.8])
+        z_sim = np.array([4.2, 2.6, -4.1, -2.5, 0.5, -0.3])
+        p_adj = ajustar_fdr_bh(p_raw, alpha=ALPHA_ESPACIAL)
+
+        assert np.all(np.isfinite(p_adj))
+        assert np.all((p_adj >= 0.0) & (p_adj <= 1.0))
+        assert np.all(p_adj >= p_raw - 1e-12)
+
+        cats_fdr = clasificar_gi_star(z_sim, p_adj, sufijo=" FDR")
+        assert cats_fdr == [
+            "Hotspot (99% FDR)",
+            "Hotspot (95% FDR)",
+            "Coldspot (99% FDR)",
+            "Coldspot (95% FDR)",
+            "NS",
+            "NS",
+        ]
+
+        # Caso donde ningún p ajustado supera alpha = 0.05 -> todo NS
+        p_nulo = np.array([0.04, 0.045, 0.2, 0.5])
+        p_nulo_adj = ajustar_fdr_bh(p_nulo, alpha=ALPHA_ESPACIAL)
+        assert np.all(p_nulo_adj >= ALPHA_ESPACIAL)
+        assert clasificar_gi_star(np.array([2.5, -2.5, 1.0, -1.0]), p_nulo_adj, sufijo=" FDR") == [
+            "NS",
+            "NS",
+            "NS",
+            "NS",
+        ]
+
+    def test_fdr_aplicado_por_familia_y_coherencia_categorias_reales(
+        self, resultado_etapa4_999
+    ) -> None:
+        df_loc = resultado_etapa4_999.tablas["e4_lisa_y_gi_cantonal_regimenes"]
+        df_prov = resultado_etapa4_999.tablas["e4_lisa_provincial_regimenes"]
+        df_res_lisa = resultado_etapa4_999.tablas["e4_resumen_clusters_lisa_por_regimen"]
+        df_res_gi = resultado_etapa4_999.tablas["e4_resumen_gi_star_por_regimen"]
+
+        # 1. Todos los p ajustados están en [0, 1] y son finitos
+        for col in ("lisa_p_fdr", "gi_star_p_fdr"):
+            vals = df_loc[col].to_numpy(dtype=float)
+            assert np.all(np.isfinite(vals))
+            assert np.all((vals >= 0.0) & (vals <= 1.0))
+        prov_vals = df_prov["lisa_p_fdr"].to_numpy(dtype=float)
+        assert np.all(np.isfinite(prov_vals))
+        assert np.all((prov_vals >= 0.0) & (prov_vals <= 1.0))
+
+        # 2. El ajuste FDR-BH se aplicó exactamente a los 218 cantones de cada corte
+        assert (df_loc["familia_fdr_m"] == 218).all()
+        for corte, sub in df_loc.groupby("corte"):
+            assert len(sub) == 218, f"Corte {corte} debe contener 218 cantones"
+            _, ref_lisa_fdr, _, _ = multipletests(
+                sub["lisa_p_sim"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            _, ref_gi_fdr, _, _ = multipletests(
+                sub["gi_star_p_sim"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            assert np.allclose(sub["lisa_p_fdr"].to_numpy(dtype=float), ref_lisa_fdr, atol=5e-4)
+            assert np.allclose(sub["gi_star_p_fdr"].to_numpy(dtype=float), ref_gi_fdr, atol=5e-4)
+
+        # Y a las 23 provincias de cada corte en la tabla provincial
+        assert (df_prov["familia_fdr_m"] == 23).all()
+        for corte, sub_p in df_prov.groupby("corte"):
+            assert len(sub_p) == 23
+            _, ref_prov_fdr, _, _ = multipletests(
+                sub_p["lisa_p_sim"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            assert np.allclose(sub_p["lisa_p_fdr"].to_numpy(dtype=float), ref_prov_fdr, atol=5e-4)
+
+        # 3. Categorías ajustadas coinciden exactamente con los p ajustados
+        assert (
+            (df_loc["lisa_cluster_fdr_5pct"] != "NS") == (df_loc["lisa_p_fdr"] < ALPHA_ESPACIAL)
+        ).all()
+        assert (
+            df_loc["lisa_sig_fdr_5pct"] == (df_loc["lisa_p_fdr"] < ALPHA_ESPACIAL)
+        ).all()
+        assert (
+            df_loc["gi_star_sig_fdr_5pct"] == (df_loc["gi_star_p_fdr"] < ALPHA_ESPACIAL)
+        ).all()
+        assert (
+            df_loc["gi_star_categoria_fdr"].tolist()
+            == clasificar_gi_star(
+                df_loc["gi_star_z_sim"].to_numpy(dtype=float),
+                df_loc["gi_star_p_fdr"].to_numpy(dtype=float),
+                sufijo=" FDR",
+            )
+        )
+        assert (
+            (df_prov["lisa_cluster_fdr_5pct"] != "NS") == (df_prov["lisa_p_fdr"] < ALPHA_ESPACIAL)
+        ).all()
+
+        # 4. Con M=999 y seed=42, ningún cantón ni provincia supera FDR-BH al 5%
+        assert int(df_loc["lisa_sig_fdr_5pct"].sum()) == 0
+        assert (df_loc["lisa_cluster_fdr_5pct"] == "NS").all()
+        assert int(df_loc["gi_star_sig_fdr_5pct"].sum()) == 0
+        assert (df_loc["gi_star_categoria_fdr"] == "NS").all()
+        assert int(df_prov["lisa_sig_fdr_5pct"].sum()) == 0
+        assert (df_prov["lisa_cluster_fdr_5pct"] == "NS").all()
+
+        # 5. Los resultados nominales exploratorios originales se conservan íntegros
+        sub_2124 = df_loc[df_loc["corte"] == "2021-2024"]
+        assert int((sub_2124["lisa_cluster_5pct"] == "HH").sum()) == 22
+        assert int((sub_2124["lisa_cluster_5pct"] == "LL").sum()) == 44
+        assert int(sub_2124["gi_star_categoria"].str.startswith("Hotspot").sum()) == 21
+        assert int(sub_2124["gi_star_categoria"].str.startswith("Coldspot").sum()) == 46
+
+        # 6. Coherencia de tablas resumen (LISA y Gi*) y reporte Markdown
+        for corte in ("2010-2017", "2018-2020", "2021-2024", "2010-2024_completo"):
+            r_lisa = df_res_lisa[df_res_lisa["corte"] == corte]
+            r_gi = df_res_gi[df_res_gi["corte"] == corte]
+            assert int(r_lisa["n_cantones"].sum()) == 218
+            assert int(r_lisa["n_cantones_fdr"].sum()) == 218
+            assert int(r_lisa[r_lisa["cluster_lisa"] != "NS"]["n_cantones_fdr"].sum()) == 0
+            assert int(r_gi["n_cantones_nominal"].sum()) == 218
+            assert int(r_gi["n_cantones_fdr"].sum()) == 218
+            assert set(r_gi["categoria_gi_star"]) == set(ORDEN_CATEGORIAS_GI)
+            assert int(r_gi[r_gi["categoria_gi_star"] != "NS"]["n_cantones_fdr"].sum()) == 0
+
+        assert (
+            int(df_res_gi[df_res_gi["corte"] == "2010-2024_completo"]["homicidios_nominal"].sum())
+            == TOTAL_HOMICIDIOS_ESPERADOS
+        )
+        assert (
+            int(df_res_gi[df_res_gi["corte"] == "2010-2024_completo"]["homicidios_fdr"].sum())
+            == TOTAL_HOMICIDIOS_ESPERADOS
+        )
+
+        # Verificación de metadatos JSON y coherencia textual del informe Markdown
+        aud = resultado_etapa4_999.metadatos_validacion["auditoria_pruebas_multiples"]
+        assert aud["tamano_familia_cantonal_m"] == 218
+        assert aud["tamano_familia_provincial_m"] == 23
+        assert aud["sensibilidad_familias_conjuntas"]["cuatro_cortes_m872"]["lisa_n_sig_fdr_5pct"] == 0
+        assert aud["sensibilidad_familias_conjuntas"]["cuatro_cortes_m872"]["gi_n_sig_fdr_5pct"] == 0
+
+        texto_md = resultado_etapa4_999.reporte_path.read_text(encoding="utf-8")
+        for marcador in (
+            "FDR-BH",
+            "0` cantones resultan significativos en LISA",
+            "0` cantones resultan significativos en Getis-Ord `Gi*`",
+            "exploratorios nominales",
+            "m = 218",
+            "m = 872",
+            "e4_resumen_gi_star_por_regimen.csv",
+        ):
+            assert marcador in texto_md
 
 
 class TestDependenciaEspacialDatosReales:
@@ -78,7 +265,7 @@ class TestDependenciaEspacialDatosReales:
         assert len(df_anual) == 30  # 15 años x 2 matrices
         queen_anual = df_anual[df_anual["matriz_w"] == "queen_cantonal"]
         assert int(queen_anual["homicidios_anio"].sum()) == TOTAL_HOMICIDIOS_ESPERADOS
-        # En la escalada 2021–2024 debe haber autocorrelación espacial positiva significativa
+        # En la escalada 2021–2024 debe haber autocorrelación espacial global positiva significativa
         anios_esc = queen_anual[queen_anual["anio"] >= 2021]
         assert (anios_esc["moran_rate_I"] > 0.2).all()
         assert anios_esc["sig_moran_rate_5pct"].all()
@@ -91,6 +278,9 @@ class TestDependenciaEspacialDatosReales:
         assert len(df_lisa_cant) == 218 * 4
         assert len(df_lisa_prov) == 23 * 4
         assert set(df_lisa_cant["lisa_cluster_5pct"].unique()).issubset(
+            set(ORDEN_CLUSTERS_LISA)
+        )
+        assert set(df_lisa_cant["lisa_cluster_fdr_5pct"].unique()).issubset(
             set(ORDEN_CLUSTERS_LISA)
         )
 
@@ -153,11 +343,11 @@ class TestEjecucionReproducibilidadEtapa4:
         hashes_despues = {r.name: calcular_sha256_archivo(r) for r in rutas_fuente}
         assert hashes_antes == hashes_despues
 
-        # 2. Reproducibilidad byte a byte de las 6 tablas CSV con semilla fija
+        # 2. Reproducibilidad byte a byte de las 7 tablas CSV con semilla fija
         csvs_1 = sorted(p.name for p in r1_tab.glob("*.csv"))
         csvs_2 = sorted(p.name for p in r2_tab.glob("*.csv"))
         assert csvs_1 == csvs_2
-        assert len(csvs_1) == 6
+        assert len(csvs_1) == 7
         for nombre in csvs_1:
             assert (r1_tab / nombre).read_bytes() == (r2_tab / nombre).read_bytes()
 
@@ -170,9 +360,8 @@ class TestEjecucionReproducibilidadEtapa4:
 
         # 4. Reporte Markdown generado
         texto = r1_rep.read_text(encoding="utf-8")
-        assert "Moran_Rate" in texto and "LISA" in texto and "Gi*" in texto
+        assert "Moran_Rate" in texto and "LISA" in texto and "Gi*" in texto and "FDR-BH" in texto
         assert (
             res2.metadatos_validacion["resumen_validacion"]["total_homicidios_verificado"]
             == TOTAL_HOMICIDIOS_ESPERADOS
         )
-

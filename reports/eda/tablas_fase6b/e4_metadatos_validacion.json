@@ -1,5 +1,136 @@
 {
   "alpha": 0.05,
+  "auditoria_pruebas_multiples": {
+    "alpha": 0.05,
+    "definicion_familia_primaria": "por_corte_temporal_y_estadistico",
+    "metodo": "Benjamini-Hochberg (fdr_bh)",
+    "por_corte_cantonal": [
+      {
+        "corte": "2010-2017",
+        "familia_m": 218,
+        "gi_n_coldspots_fdr": 0,
+        "gi_n_coldspots_nominal": 28,
+        "gi_n_hotspots_fdr": 0,
+        "gi_n_hotspots_nominal": 17,
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_n_sig_nominal_5pct": 45,
+        "gi_p_fdr_min": 0.1211,
+        "gi_p_sim_min": 0.003,
+        "lisa_n_hh_fdr": 0,
+        "lisa_n_hh_nominal": 13,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 44,
+        "lisa_p_fdr_min": 0.1526,
+        "lisa_p_sim_min": 0.003
+      },
+      {
+        "corte": "2018-2020",
+        "familia_m": 218,
+        "gi_n_coldspots_fdr": 0,
+        "gi_n_coldspots_nominal": 32,
+        "gi_n_hotspots_fdr": 0,
+        "gi_n_hotspots_nominal": 15,
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_n_sig_nominal_5pct": 47,
+        "gi_p_fdr_min": 0.0503,
+        "gi_p_sim_min": 0.003,
+        "lisa_n_hh_fdr": 0,
+        "lisa_n_hh_nominal": 10,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 42,
+        "lisa_p_fdr_min": 0.0654,
+        "lisa_p_sim_min": 0.003
+      },
+      {
+        "corte": "2021-2024",
+        "familia_m": 218,
+        "gi_n_coldspots_fdr": 0,
+        "gi_n_coldspots_nominal": 46,
+        "gi_n_hotspots_fdr": 0,
+        "gi_n_hotspots_nominal": 21,
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_n_sig_nominal_5pct": 67,
+        "gi_p_fdr_min": 0.0898,
+        "gi_p_sim_min": 0.003,
+        "lisa_n_hh_fdr": 0,
+        "lisa_n_hh_nominal": 22,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 67,
+        "lisa_p_fdr_min": 0.0545,
+        "lisa_p_sim_min": 0.003
+      },
+      {
+        "corte": "2010-2024_completo",
+        "familia_m": 218,
+        "gi_n_coldspots_fdr": 0,
+        "gi_n_coldspots_nominal": 43,
+        "gi_n_hotspots_fdr": 0,
+        "gi_n_hotspots_nominal": 21,
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_n_sig_nominal_5pct": 64,
+        "gi_p_fdr_min": 0.0654,
+        "gi_p_sim_min": 0.003,
+        "lisa_n_hh_fdr": 0,
+        "lisa_n_hh_nominal": 23,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 67,
+        "lisa_p_fdr_min": 0.0545,
+        "lisa_p_sim_min": 0.003
+      }
+    ],
+    "por_corte_provincial": [
+      {
+        "corte": "2010-2017",
+        "familia_m": 23,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 5,
+        "lisa_p_fdr_min": 0.1763,
+        "lisa_p_sim_min": 0.015
+      },
+      {
+        "corte": "2018-2020",
+        "familia_m": 23,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 1,
+        "lisa_p_fdr_min": 0.5553,
+        "lisa_p_sim_min": 0.025
+      },
+      {
+        "corte": "2021-2024",
+        "familia_m": 23,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 3,
+        "lisa_p_fdr_min": 0.069,
+        "lisa_p_sim_min": 0.003
+      },
+      {
+        "corte": "2010-2024_completo",
+        "familia_m": 23,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_n_sig_nominal_5pct": 3,
+        "lisa_p_fdr_min": 0.069,
+        "lisa_p_sim_min": 0.003
+      }
+    ],
+    "sensibilidad_familias_conjuntas": {
+      "cuatro_cortes_m872": {
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_p_fdr_min": 0.0769,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_p_fdr_min": 0.0688,
+        "m": 872
+      },
+      "tres_regimenes_disjuntos_m654": {
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_p_fdr_min": 0.0818,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_p_fdr_min": 0.0755,
+        "m": 654
+      }
+    },
+    "tamano_familia_cantonal_m": 218,
+    "tamano_familia_provincial_m": 23
+  },
   "etapa": "fase6b_etapa4_dependencia_espacial",
   "figuras_generadas": [
     "17_evolucion_moran_global_2010_2024.png",
@@ -66,6 +197,7 @@
     "e4_lisa_y_gi_cantonal_regimenes.csv",
     "e4_moran_global_anual_cantonal.csv",
     "e4_moran_global_regimenes.csv",
-    "e4_resumen_clusters_lisa_por_regimen.csv"
+    "e4_resumen_clusters_lisa_por_regimen.csv",
+    "e4_resumen_gi_star_por_regimen.csv"
   ]
 }

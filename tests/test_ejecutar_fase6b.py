@@ -125,11 +125,11 @@ class TestOrquestadorIntegracionFase6B:
         hashes_despues = {r.name: calcular_sha256_archivo(r) for r in RUTAS_INMUTABLES_FASE6A}
         assert hashes_antes == hashes_despues
 
-        # 2. Conteo exacto de artefactos: 38 CSV + 5 JSON + 5 reportes Markdown
+        # 2. Conteo exacto de artefactos: 39 CSV + 5 JSON + 5 reportes Markdown
         csvs = sorted(p.name for p in tab_dir.glob("*.csv"))
         jsons = sorted(p.name for p in tab_dir.glob("*.json"))
         mds = sorted(p.name for p in rep_dir.glob("*.md"))
-        assert len(csvs) == 38
+        assert len(csvs) == 39
         assert len(jsons) == 5
         assert len(mds) == 5
         assert DEFAULT_REPORTE_MAESTRO_PATH.name in mds
@@ -138,7 +138,7 @@ class TestOrquestadorIntegracionFase6B:
         manifiesto = json.loads((tab_dir / NOMBRE_MANIFIESTO_JSON).read_text(encoding="utf-8"))
         assert manifiesto["etapas_ejecutadas"] == [1, 2, 3, 4]
         assert manifiesto["inmutabilidad_sha256_verificada"] is True
-        assert manifiesto["total_tablas_csv"] == 38
+        assert manifiesto["total_tablas_csv"] == 39
         assert manifiesto["total_figuras_png"] == 0
         assert (
             manifiesto["resumen_validacion"]["total_homicidios_verificado"]
@@ -150,10 +150,24 @@ class TestOrquestadorIntegracionFase6B:
         assert f7["dinamica_temporal"]["orden_diferenciacion_sugerido"]["d"] == 1
         assert f7["dependencia_espacial"]["islas_topologicas_queen_cantonal"] == 0
         assert f7["dependencia_espacial"]["moran_rate_I_cantonal_2021_2024"] > 0.4
+        assert f7["dependencia_espacial"]["lisa_n_cantones_sig_fdr_2021_2024"] == 0
+        assert f7["dependencia_espacial"]["gi_star_n_sig_fdr_2021_2024"] == 0
+        assert f7["dependencia_espacial"]["tamano_familia_cantonal_m"] == 218
         assert f7["seleccion_multivariable"]["covariables_cantonal_exogenas_disponibles"] == []
 
-        # 4. Contenido verificado del reporte maestro
+        # 4. Contenido verificado del reporte maestro (incluyendo separación nominal vs. FDR-BH)
         texto_maestro = (rep_dir / DEFAULT_REPORTE_MAESTRO_PATH.name).read_text(encoding="utf-8")
-        for marcador in ("38,565", "Fase 7", "Moran_Rate", "VIF < 5", "RobustScaler", "MAUP"):
+        for marcador in (
+            "38,565",
+            "Fase 7",
+            "Moran_Rate",
+            "VIF < 5",
+            "RobustScaler",
+            "MAUP",
+            "FDR-BH",
+            "0` cantones superan FDR-BH en LISA",
+            "0` cantones superan FDR-BH en Getis-Ord `Gi*`",
+            "exploratorio nominal",
+        ):
             assert marcador in texto_maestro
 

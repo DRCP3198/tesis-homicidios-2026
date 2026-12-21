@@ -10,12 +10,12 @@
 
 | etapa | modulo | tablas_csv | figuras_png | duracion_seg | reporte |
 | --- | --- | --- | --- | --- | --- |
-| Etapa 1 | Descriptivo y univariable | 15 | 6 | 10.1200 | etapa1_descriptivo_univariable.md |
-| Etapa 2 | Dinámica temporal | 7 | 5 | 9.6400 | etapa2_dinamica_temporal.md |
-| Etapa 3 | Relaciones multivariables | 10 | 5 | 9.8300 | etapa3_relaciones_multivariables.md |
-| Etapa 4 | Dependencia espacial | 6 | 4 | 37.1700 | etapa4_dependencia_espacial.md |
+| Etapa 1 | Descriptivo y univariable | 15 | 6 | 39.9900 | etapa1_descriptivo_univariable.md |
+| Etapa 2 | Dinámica temporal | 7 | 5 | 9.6600 | etapa2_dinamica_temporal.md |
+| Etapa 3 | Relaciones multivariables | 10 | 5 | 8.5600 | etapa3_relaciones_multivariables.md |
+| Etapa 4 | Dependencia espacial | 7 | 4 | 32.6400 | etapa4_dependencia_espacial.md |
 
-- **Total de artefactos producidos:** **`38` tablas CSV**, **`5` archivos JSON** (`e1`–`e4` + `fase6b_manifiesto_validacion.json`), **`20` figuras PNG a 300 DPI** y **`5` informes técnicos Markdown**.
+- **Total de artefactos producidos:** **`39` tablas CSV**, **`5` archivos JSON** (`e1`–`e4` + `fase6b_manifiesto_validacion.json`), **`20` figuras PNG a 300 DPI** y **`5` informes técnicos Markdown**.
 - **Auditoría SHA-256 de inmutabilidad:** `APROBADA (0 bytes alterados en los 7 insumos fuente)`.
 
 | archivo_fuente | sha256_prefijo_16 | estado_inmutabilidad |
@@ -62,26 +62,27 @@
   - *Provincial limpio:* `['razon_empleo_formal_priv_pub_poblacion', 'participacion_empleo_privado_pct']` (VIF `1.55` pooled / `1.02` en `Δ1`; se descartan plazas absolutas cuya identidad `total = privado + publico` genera `VIF = ∞`).
 - **Rezagos temporales sin fuga de datos (`k = 1..12`):** La señal rezagada más destacada sobre `Δ1(tasa)` corresponde a `ipc_alimentos_var_anual_pct` en `lag = 5` meses (`r = -0.2633`, `p_fdr = 0.0322`), con atenuación tras preblanqueo AR (`p_fdr = 0.0576`). Ninguna prueba de precedencia temporal de Granger supera el umbral FDR del 5%. **Se reafirma que ninguna asociación estadística demuestra causalidad estructural.**
 
-### 2.4 Etapa 4 — Dependencia espacial, desplazamiento de focos y efecto MAUP
+### 2.4 Etapa 4 — Dependencia espacial, pruebas múltiples (FDR-BH) y efecto MAUP
 
 - **Topología validada (`0` islas):** Construyendo contigüidad `Queen` por intersección geométrica planar (`EPSG:32717`), se garantiza **`0` islas** en `queen_cantonal`, `knn6_cantonal` y `queen_provincial`, corrigiendo el defecto de coincidencia bit a bit de vértices que excluía a `14` cantones (incluido Durán `0907`).
-- **Autocorrelación espacial cantonal intensa y creciente:** `Moran_Rate` (`Queen`, 218 cantones) es positivo y significativo en los 15 años (`2010–2024`), escalando hasta **`I = 0.5262` (`p_sim = 0.001`)** en el régimen `2021–2024` (consistente con `KNN-6`). En contraste, a escala provincial (`N = 23`), `Moran_Rate` no resulta significativo (`p_sim = 0.0920`), demostrando un marcado **efecto de agregación (MAUP)** que respalda el modelado a granularidad cantonal.
-- **Desplazamiento del epicentro hacia el corredor costero:** Entre `2010–2017` y `2021–2024`, el clúster `HH` migra desde la frontera norte (`Esmeraldas`/`Sucumbíos`) hacia un corredor continuo en `Guayas–Los Ríos–El Oro–Azuay costero`, donde **`22` cantones (`10.09%`)** concentran **`52.21%` de los homicidios del país** (`11,569 / 22,159`).
+- **Evidencia inferencial global confirmada (`Moran_Rate`):** A escala cantonal (`218` unidades), `Moran_Rate` (`Queen`) es positivo y estadísticamente significativo en los 15 años (`2010–2024`, `p_sim ≤ 0.003`), escalando hasta **`I = 0.5262` (`p_sim = 0.001`)** en `2021–2024` (robusto ante `KNN-6`). En contraste, a escala provincial (`N = 23`), `Moran_Rate` no resulta significativo (`p_sim = 0.0920`), demostrando un marcado **efecto de agregación (MAUP)** que respalda el modelado a granularidad cantonal.
+- **Evidencia inferencial local tras corrección por multiplicidad (`Benjamini-Hochberg`, familia primaria `m = 218` por corte y estadístico):** Al ajustar por pruebas múltiples (`alpha = 0.05`), **`0` cantones superan FDR-BH en LISA** y **`0` cantones superan FDR-BH en Getis-Ord `Gi*`** en `2021–2024` (resultado idéntico en todos los cortes y bajo sensibilidad conjunta `m = 872`, donde LISA FDR = `0` y `Gi*` FDR = `0`). Por ello, **no se declaran clústeres LISA ni hotspots `Gi*` confirmados inferencialmente a nivel individual** con `M = 999` permutaciones.
+- **Patrón exploratorio nominal (`p_sim < 0.05`, sin ajuste FDR):** De forma estrictamente descriptiva y exploratoria, las clasificaciones nominales sugieren un desplazamiento del corredor de alta incidencia hacia el litoral centro-sur (`Guayas–Los Ríos–El Oro–Azuay costero`), donde **`22` cantones `HH` nominales** concentran **`52.21%`** de los homicidios de `2021–2024` y `Gi*` nominal señala `21` hotspots y `46` coldspots; todos figuran como `NS` tras ajuste FDR-BH.
 
-**Top 10 cantones del núcleo `HH` en `2021–2024`:**
+**Top 10 cantones del patrón exploratorio nominal `HH` en `2021–2024` (sin confirmación inferencial FDR-BH):**
 
-| dpa_canton | provincia_etiqueta | canton_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_p_sim | gi_star_categoria |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 0901 | Guayas | Guayaquil | 6,535 | 55.9182 | 55.9093 | 0.0030 | Hotspot (99%) |
-| 0907 | Guayas | Durán | 1,122 | 87.8293 | 87.6440 | 0.0090 | Hotspot (99%) |
-| 0701 | El Oro | Machala | 678 | 53.4000 | 53.3269 | 0.0370 | Hotspot (95%) |
-| 1205 | Los Ríos | Quevedo | 631 | 71.4218 | 71.2317 | 0.0070 | Hotspot (99%) |
-| 0911 | Guayas | Naranjal | 357 | 98.6897 | 97.9161 | 0.0030 | Hotspot (99%) |
-| 0910 | Guayas | Milagro | 345 | 40.5291 | 40.4833 | 0.0490 | NS |
-| 1204 | Los Ríos | Puebloviejo | 267 | 148.8427 | 146.1549 | 0.0110 | Hotspot (95%) |
-| 0920 | Guayas | San Jacinto De Yaguachi | 210 | 68.4514 | 67.9490 | 0.0070 | Hotspot (99%) |
-| 1207 | Los Ríos | Ventanas | 180 | 57.1467 | 56.8057 | 0.0030 | Hotspot (99%) |
-| 0706 | El Oro | El Guabo | 167 | 66.5800 | 65.9982 | 0.0050 | Hotspot (99%) |
+| dpa_canton | provincia_etiqueta | canton_etiqueta | homicidios | tasa_anual_media_100k | tasa_eb_100k | lisa_p_sim | lisa_p_fdr | lisa_cluster_fdr_5pct | gi_star_categoria | gi_star_p_fdr | gi_star_categoria_fdr |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0901 | Guayas | Guayaquil | 6,535 | 55.9182 | 55.9093 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0907 | Guayas | Durán | 1,122 | 87.8293 | 87.6440 | 0.0090 | 0.0727 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0701 | El Oro | Machala | 678 | 53.4000 | 53.3269 | 0.0370 | 0.1367 | NS | Hotspot (95%) | 0.1488 | NS |
+| 1205 | Los Ríos | Quevedo | 631 | 71.4218 | 71.2317 | 0.0070 | 0.0694 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0911 | Guayas | Naranjal | 357 | 98.6897 | 97.9161 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0910 | Guayas | Milagro | 345 | 40.5291 | 40.4833 | 0.0490 | 0.1594 | NS | NS | 0.1954 | NS |
+| 1204 | Los Ríos | Puebloviejo | 267 | 148.8427 | 146.1549 | 0.0110 | 0.0774 | NS | Hotspot (95%) | 0.1174 | NS |
+| 0920 | Guayas | San Jacinto De Yaguachi | 210 | 68.4514 | 67.9490 | 0.0070 | 0.0694 | NS | Hotspot (99%) | 0.0898 | NS |
+| 1207 | Los Ríos | Ventanas | 180 | 57.1467 | 56.8057 | 0.0030 | 0.0545 | NS | Hotspot (99%) | 0.0898 | NS |
+| 0706 | El Oro | El Guabo | 167 | 66.5800 | 65.9982 | 0.0050 | 0.0606 | NS | Hotspot (99%) | 0.0898 | NS |
 
 ---
 
@@ -92,9 +93,9 @@
 | **Variable objetivo** | `tasa_mensual_no_anualizada_100k` (continua) y `homicidios_continental` (conteo + offset) | `tasa_mensual_no_anualizada_100k` y `homicidios` (con exposición `poblacion`) | `homicidios` con offset `log(poblacion)` o tasa suavizada EB (evitar tasas crudas sin ponderar) |
 | **Covariables válidas (`VIF < 5`, sin fuga)** | Bloque depurado `Δ1`: 6 variables núcleo IPC/REESS (4 en niveles); solo rezagos `t-k` (`k >= 1`) | `razon_empleo_formal_priv_pub_poblacion`, `participacion_empleo_privado_pct` (+ choques macro comunes con cautela) | **Sin exógenas socioeconómicas propias**; usar rezagos temporales (`y_{t-k}`), rezagos espaciales (`W · y_{t-k}`) y jerarquía provincial |
 | **Tratamiento temporal / quiebre** | Diferenciación `d = 1` (`D = 0` base, `D = 1` sensibilidad); indicador/régimen para quiebre `2021-01` | Efectos fijos provinciales + diferenciación `Δ1` / modelado de cambio de régimen | Modelos de conteo con sobredispersión e inflación de ceros (`ZINB` / Binomial Negativa / GNN-ST) |
-| **Estructura espacial (`W`)** | No aplica (serie agregada) | Opcional (potencia limitada por `N = 23` y efecto MAUP) | **Obligatoria:** matriz `Queen` topológica (`0` islas, `EPSG:32717`) + sensibilidad `KNN-6` |
+| **Estructura espacial (`W`)** | No aplica (serie agregada) | Opcional (potencia limitada por `N = 23` y efecto MAUP) | **Obligatoria (respaldada por `Moran_Rate` global):** matriz `Queen` topológica (`0` islas, `EPSG:32717`) + sensibilidad `KNN-6` |
 | **Escalamiento (regla anti-fuga)** | `StandardScaler` sobre `Δ1` (`RobustScaler` en niveles), ajustado **solo en `train`** | `RobustScaler` intra-train (por asimetría y extremos 2021–2024) | Transformación `log1p` / offset poblacional; nunca escalar con información futura |
-| **Validación y sensibilidad** | Validación temporal progresiva (*walk-forward* / *rolling origin*); doble corte `plan_2010_2023` y `2010–2024` | Validación temporal por bloques respetando orden cronológico en las 23 provincias | Evaluación global + subconjunto de focos `HH` (métricas de conteo, tasa y localización top-k espacial) |
+| **Validación y sensibilidad** | Validación temporal progresiva (*walk-forward* / *rolling origin*); doble corte `plan_2010_2023` y `2010–2024` | Validación temporal por bloques respetando orden cronológico en las 23 provincias | Evaluación global + métricas de localización top-k espacial (sin tratar etiquetas locales nominales como certeza inferencial) |
 
 ### Restricciones metodológicas que se mantienen vigentes hacia la Fase 7
 1. **Cero mezcla de escalas:** Nunca replicar IPC nacional ni REESS provincial como covariables independientes sobre los 218 cantones.
@@ -114,7 +115,7 @@
 - `etapa4_dependencia_espacial.md`
 - `resumen_eda_multivariable_fase6b.md` (este informe maestro)
 
-### 4.2 Tablas CSV reproducibles (`reports/eda/tablas_fase6b/`, n = 38)
+### 4.2 Tablas CSV reproducibles (`reports/eda/tablas_fase6b/`, n = 39)
 - `e1_atipicos_iqr_mad.csv`
 - `e1_comparacion_regimenes_cantonal.csv`
 - `e1_comparacion_regimenes_nacional.csv`
@@ -153,6 +154,7 @@
 - `e4_moran_global_anual_cantonal.csv`
 - `e4_moran_global_regimenes.csv`
 - `e4_resumen_clusters_lisa_por_regimen.csv`
+- `e4_resumen_gi_star_por_regimen.csv`
 - Metadatos JSON: `e1_metadatos_validacion.json`, `e2_metadatos_validacion.json`, `e3_metadatos_validacion.json`, `e4_metadatos_validacion.json`, `fase6b_manifiesto_validacion.json`
 
 ### 4.3 Figuras publicables a 300 DPI (`reports/figuras/fase6b/`, n = 20)

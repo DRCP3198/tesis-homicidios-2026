@@ -75,6 +75,14 @@ MAPA_CUADRANTES_LISA: dict[int, str] = {
     4: "HL",  # Alto-Bajo (enclave alto rodeado de bajos)
 }
 ORDEN_CLUSTERS_LISA: tuple[str, ...] = ("HH", "LL", "HL", "LH", "NS")
+ORDEN_CATEGORIAS_GI: tuple[str, ...] = (
+    "Hotspot (99%)",
+    "Hotspot (95%)",
+    "Coldspot (95%)",
+    "Coldspot (99%)",
+    "NS",
+)
+FAMILIA_FDR_PRIMARIA: str = "por_corte_temporal_y_estadistico"
 COLORES_LISA: dict[str, str] = {
     "HH": "#c0392b",  # Rojo intenso
     "LL": "#2980b9",  # Azul intenso
@@ -89,6 +97,53 @@ COLORES_GI: dict[str, str] = {
     "Coldspot (99%)": "#1f618d",
     "NS": "#e5e7e9",
 }
+
+
+def ajustar_fdr_bh(
+    p_valores: np.ndarray,
+    *,
+    alpha: float = ALPHA_ESPACIAL,
+) -> np.ndarray:
+    """Aplica corrección Benjamini-Hochberg (FDR-BH) garantizando salida finita en [0, 1]."""
+    arr = np.asarray(p_valores, dtype=float)
+    if arr.size == 0:
+        raise ValueError("El vector de valores p no puede estar vacío.")
+    if not np.all(np.isfinite(arr)) or np.any((arr < 0.0) | (arr > 1.0)):
+        raise ValueError("Todos los valores p deben ser finitos y estar en el intervalo [0, 1].")
+    _, p_fdr, _, _ = multipletests(arr, alpha=alpha, method="fdr_bh")
+    return np.clip(np.asarray(p_fdr, dtype=float), 0.0, 1.0)
+
+
+def clasificar_gi_star(
+    z_valores: np.ndarray,
+    p_valores: np.ndarray,
+    *,
+    sufijo: str = "",
+) -> list[str]:
+    """Clasifica unidades Getis-Ord Gi* en Hotspot/Coldspot (99%/95%) o NS según `(z, p)`."""
+    zs = np.asarray(z_valores, dtype=float)
+    ps = np.asarray(p_valores, dtype=float)
+    if zs.shape != ps.shape:
+        raise ValueError("`z_valores` y `p_valores` deben tener la misma longitud.")
+
+    et_h99 = f"Hotspot (99%{sufijo})"
+    et_h95 = f"Hotspot (95%{sufijo})"
+    et_c99 = f"Coldspot (99%{sufijo})"
+    et_c95 = f"Coldspot (95%{sufijo})"
+
+    categorias: list[str] = []
+    for z_g, p_g in zip(zs, ps):
+        if p_g < 0.01 and z_g > 0.0:
+            categorias.append(et_h99)
+        elif p_g < 0.05 and z_g > 0.0:
+            categorias.append(et_h95)
+        elif p_g < 0.01 and z_g < 0.0:
+            categorias.append(et_c99)
+        elif p_g < 0.05 and z_g < 0.0:
+            categorias.append(et_c95)
+        else:
+            categorias.append("NS")
+    return categorias
 
 
 @dataclass(frozen=True)
@@ -465,7 +520,11 @@ def analizar_moran_y_local_por_regimen(
                     alternative="two-sided",
                 )
 
-            _, p_fdr, _, _ = multipletests(lisa.p_sim, alpha=ALPHA_ESPACIAL, method="fdr_bh")
+            # Corrección FDR-BH por familia primaria: 218 cantones dentro de cada corte
+            # temporal y por estadístico espacial (LISA y Gi* son familias distintas).
+            p_fdr = ajustar_fdr_bh(lisa.p_sim, alpha=ALPHA_ESPACIAL)
+            p_gi_fdr = ajustar_fdr_bh(gi.p_sim, alpha=ALPHA_ESPACIAL)
+
             clusters = [
                 MAPA_CUADRANTES_LISA[int(q)] if float(p) < ALPHA_ESPACIAL else "NS"
                 for q, p in zip(lisa.q, lisa.p_sim)
@@ -475,18 +534,8 @@ def analizar_moran_y_local_por_regimen(
                 for q, pf in zip(lisa.q, p_fdr)
             ]
 
-            cat_gi: list[str] = []
-            for z_g, p_g in zip(gi.z_sim, gi.p_sim):
-                if p_g < 0.01 and z_g > 0:
-                    cat_gi.append("Hotspot (99%)")
-                elif p_g < 0.05 and z_g > 0:
-                    cat_gi.append("Hotspot (95%)")
-                elif p_g < 0.01 and z_g < 0:
-                    cat_gi.append("Coldspot (99%)")
-                elif p_g < 0.05 and z_g < 0:
-                    cat_gi.append("Coldspot (95%)")
-                else:
-                    cat_gi.append("NS")
+            cat_gi = clasificar_gi_star(gi.z_sim, gi.p_sim, sufijo="")
+            cat_gi_fdr = clasificar_gi_star(gi.z_sim, p_gi_fdr, sufijo=" FDR")
 
             df_loc = pd.DataFrame(
                 {
@@ -503,11 +552,18 @@ def analizar_moran_y_local_por_regimen(
                     "lisa_z_sim": np.round(lisa.z_sim, 4),
                     "lisa_p_sim": np.round(lisa.p_sim, 4),
                     "lisa_p_fdr": np.round(p_fdr, 4),
+                    "lisa_sig_nominal_5pct": np.asarray(lisa.p_sim, dtype=float) < ALPHA_ESPACIAL,
+                    "lisa_sig_fdr_5pct": p_fdr < ALPHA_ESPACIAL,
                     "lisa_cluster_5pct": clusters,
                     "lisa_cluster_fdr_5pct": clusters_fdr,
                     "gi_star_z_sim": np.round(gi.z_sim, 4),
                     "gi_star_p_sim": np.round(gi.p_sim, 4),
+                    "gi_star_p_fdr": np.round(p_gi_fdr, 4),
+                    "gi_star_sig_nominal_5pct": np.asarray(gi.p_sim, dtype=float) < ALPHA_ESPACIAL,
+                    "gi_star_sig_fdr_5pct": p_gi_fdr < ALPHA_ESPACIAL,
                     "gi_star_categoria": cat_gi,
+                    "gi_star_categoria_fdr": cat_gi_fdr,
+                    "familia_fdr_m": len(agg),
                 }
             )
             filas_lisa_cant.append(df_loc)
@@ -515,7 +571,9 @@ def analizar_moran_y_local_por_regimen(
             total_h = int(df_loc["homicidios"].sum())
             for cl in ORDEN_CLUSTERS_LISA:
                 sub_cl = df_loc[df_loc["lisa_cluster_5pct"] == cl]
+                sub_cl_fdr = df_loc[df_loc["lisa_cluster_fdr_5pct"] == cl]
                 h_cl = int(sub_cl["homicidios"].sum())
+                h_cl_fdr = int(sub_cl_fdr["homicidios"].sum())
                 filas_resumen_lisa.append(
                     {
                         "corte": nombre_corte,
@@ -527,6 +585,12 @@ def analizar_moran_y_local_por_regimen(
                         "tasa_eb_mediana_100k": round(float(sub_cl["tasa_eb_100k"].median()), 3)
                         if len(sub_cl) > 0
                         else np.nan,
+                        "n_cantones_fdr": int(len(sub_cl_fdr)),
+                        "pct_cantones_fdr": round(100.0 * len(sub_cl_fdr) / len(df_loc), 2),
+                        "homicidios_fdr": h_cl_fdr,
+                        "pct_homicidios_fdr": round(100.0 * h_cl_fdr / total_h, 2)
+                        if total_h > 0
+                        else 0.0,
                     }
                 )
 
@@ -571,9 +635,14 @@ def analizar_moran_y_local_por_regimen(
                     seed=seed + 600 + idx_p,
                     alternative="two-sided",
                 )
+            p_fdr_p = ajustar_fdr_bh(lisa_p.p_sim, alpha=ALPHA_ESPACIAL)
             clusters_p = [
                 MAPA_CUADRANTES_LISA[int(q)] if float(p) < ALPHA_ESPACIAL else "NS"
                 for q, p in zip(lisa_p.q, lisa_p.p_sim)
+            ]
+            clusters_p_fdr = [
+                MAPA_CUADRANTES_LISA[int(q)] if float(pf) < ALPHA_ESPACIAL else "NS"
+                for q, pf in zip(lisa_p.q, p_fdr_p)
             ]
             filas_lisa_prov.append(
                 pd.DataFrame(
@@ -586,7 +655,12 @@ def analizar_moran_y_local_por_regimen(
                         "tasa_eb_100k": agg_p["tasa_eb_100k"].round(4),
                         "lisa_Is": np.round(lisa_p.Is, 4),
                         "lisa_p_sim": np.round(lisa_p.p_sim, 4),
+                        "lisa_p_fdr": np.round(p_fdr_p, 4),
+                        "lisa_sig_nominal_5pct": np.asarray(lisa_p.p_sim, dtype=float) < ALPHA_ESPACIAL,
+                        "lisa_sig_fdr_5pct": p_fdr_p < ALPHA_ESPACIAL,
                         "lisa_cluster_5pct": clusters_p,
+                        "lisa_cluster_fdr_5pct": clusters_p_fdr,
+                        "familia_fdr_m": len(agg_p),
                     }
                 )
             )
@@ -597,6 +671,111 @@ def analizar_moran_y_local_por_regimen(
         pd.DataFrame(filas_resumen_lisa),
         pd.concat(filas_lisa_prov, ignore_index=True),
     )
+
+
+def resumir_gi_star_por_corte(df_lisa_cant: pd.DataFrame) -> pd.DataFrame:
+    """Resume Getis-Ord Gi* cantonal contrastando categorías nominales vs. ajustadas por FDR-BH."""
+    filas: list[dict[str, Any]] = []
+    for corte, sub in df_lisa_cant.groupby("corte", sort=False):
+        total_n = len(sub)
+        total_h = int(sub["homicidios"].sum())
+        cat_fdr_base = sub["gi_star_categoria_fdr"].str.replace(" FDR", "", regex=False)
+        for cat in ORDEN_CATEGORIAS_GI:
+            sub_nom = sub[sub["gi_star_categoria"] == cat]
+            sub_fdr = sub[cat_fdr_base == cat]
+            h_nom = int(sub_nom["homicidios"].sum())
+            h_fdr = int(sub_fdr["homicidios"].sum())
+            filas.append(
+                {
+                    "corte": corte,
+                    "categoria_gi_star": cat,
+                    "n_cantones_nominal": int(len(sub_nom)),
+                    "pct_cantones_nominal": round(100.0 * len(sub_nom) / total_n, 2),
+                    "homicidios_nominal": h_nom,
+                    "pct_homicidios_nominal": round(100.0 * h_nom / total_h, 2) if total_h > 0 else 0.0,
+                    "n_cantones_fdr": int(len(sub_fdr)),
+                    "pct_cantones_fdr": round(100.0 * len(sub_fdr) / total_n, 2),
+                    "homicidios_fdr": h_fdr,
+                    "pct_homicidios_fdr": round(100.0 * h_fdr / total_h, 2) if total_h > 0 else 0.0,
+                }
+            )
+    return pd.DataFrame(filas)
+
+
+def construir_auditoria_pruebas_multiples(
+    df_lisa_cant: pd.DataFrame,
+    df_lisa_prov: pd.DataFrame,
+) -> dict[str, Any]:
+    """Audita significancia nominal vs. FDR-BH por familia primaria y sensibilidad conjunta."""
+    por_corte_cantonal: list[dict[str, Any]] = []
+    for corte, sub in df_lisa_cant.groupby("corte", sort=False):
+        por_corte_cantonal.append(
+            {
+                "corte": str(corte),
+                "familia_m": int(len(sub)),
+                "lisa_n_sig_nominal_5pct": int(sub["lisa_sig_nominal_5pct"].sum()),
+                "lisa_n_sig_fdr_5pct": int(sub["lisa_sig_fdr_5pct"].sum()),
+                "lisa_n_hh_nominal": int((sub["lisa_cluster_5pct"] == "HH").sum()),
+                "lisa_n_hh_fdr": int((sub["lisa_cluster_fdr_5pct"] == "HH").sum()),
+                "lisa_p_sim_min": round(float(sub["lisa_p_sim"].min()), 4),
+                "lisa_p_fdr_min": round(float(sub["lisa_p_fdr"].min()), 4),
+                "gi_n_sig_nominal_5pct": int(sub["gi_star_sig_nominal_5pct"].sum()),
+                "gi_n_sig_fdr_5pct": int(sub["gi_star_sig_fdr_5pct"].sum()),
+                "gi_n_hotspots_nominal": int(sub["gi_star_categoria"].str.startswith("Hotspot").sum()),
+                "gi_n_hotspots_fdr": int(sub["gi_star_categoria_fdr"].str.startswith("Hotspot").sum()),
+                "gi_n_coldspots_nominal": int(sub["gi_star_categoria"].str.startswith("Coldspot").sum()),
+                "gi_n_coldspots_fdr": int(sub["gi_star_categoria_fdr"].str.startswith("Coldspot").sum()),
+                "gi_p_sim_min": round(float(sub["gi_star_p_sim"].min()), 4),
+                "gi_p_fdr_min": round(float(sub["gi_star_p_fdr"].min()), 4),
+            }
+        )
+
+    por_corte_provincial: list[dict[str, Any]] = []
+    for corte, sub_p in df_lisa_prov.groupby("corte", sort=False):
+        por_corte_provincial.append(
+            {
+                "corte": str(corte),
+                "familia_m": int(len(sub_p)),
+                "lisa_n_sig_nominal_5pct": int(sub_p["lisa_sig_nominal_5pct"].sum()),
+                "lisa_n_sig_fdr_5pct": int(sub_p["lisa_sig_fdr_5pct"].sum()),
+                "lisa_p_sim_min": round(float(sub_p["lisa_p_sim"].min()), 4),
+                "lisa_p_fdr_min": round(float(sub_p["lisa_p_fdr"].min()), 4),
+            }
+        )
+
+    # Sensibilidad: familia conjunta (872 = 4 cortes × 218) y 3 regímenes disjuntos (654 = 3 × 218)
+    p_lisa_872 = ajustar_fdr_bh(df_lisa_cant["lisa_p_sim"].to_numpy(dtype=float))
+    p_gi_872 = ajustar_fdr_bh(df_lisa_cant["gi_star_p_sim"].to_numpy(dtype=float))
+
+    solo_reg = df_lisa_cant[df_lisa_cant["corte"].isin(ORDEN_REGIMENES)]
+    p_lisa_654 = ajustar_fdr_bh(solo_reg["lisa_p_sim"].to_numpy(dtype=float))
+    p_gi_654 = ajustar_fdr_bh(solo_reg["gi_star_p_sim"].to_numpy(dtype=float))
+
+    return {
+        "metodo": "Benjamini-Hochberg (fdr_bh)",
+        "alpha": ALPHA_ESPACIAL,
+        "definicion_familia_primaria": FAMILIA_FDR_PRIMARIA,
+        "tamano_familia_cantonal_m": 218,
+        "tamano_familia_provincial_m": 23,
+        "por_corte_cantonal": por_corte_cantonal,
+        "por_corte_provincial": por_corte_provincial,
+        "sensibilidad_familias_conjuntas": {
+            "tres_regimenes_disjuntos_m654": {
+                "m": int(len(solo_reg)),
+                "lisa_n_sig_fdr_5pct": int((p_lisa_654 < ALPHA_ESPACIAL).sum()),
+                "lisa_p_fdr_min": round(float(p_lisa_654.min()), 4),
+                "gi_n_sig_fdr_5pct": int((p_gi_654 < ALPHA_ESPACIAL).sum()),
+                "gi_p_fdr_min": round(float(p_gi_654.min()), 4),
+            },
+            "cuatro_cortes_m872": {
+                "m": int(len(df_lisa_cant)),
+                "lisa_n_sig_fdr_5pct": int((p_lisa_872 < ALPHA_ESPACIAL).sum()),
+                "lisa_p_fdr_min": round(float(p_lisa_872.min()), 4),
+                "gi_n_sig_fdr_5pct": int((p_gi_872 < ALPHA_ESPACIAL).sum()),
+                "gi_p_fdr_min": round(float(p_gi_872.min()), 4),
+            },
+        },
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -679,8 +858,8 @@ def graficar_mapas_lisa_regimenes(
     _estilo()
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 6.8))
     fig.suptitle(
-        "Evolución Espacial de Clústeres LISA (Moran_Local_Rate, p < 0.05) — 218 Cantones Continentales",
-        fontsize=13,
+        "Agrupamientos Exploratorios LISA Nominales (Moran_Local_Rate, p_sim < 0.05 sin superar FDR-BH) — 218 Cantones",
+        fontsize=12.4,
         fontweight="bold",
         y=0.98,
     )
@@ -699,19 +878,21 @@ def graficar_mapas_lisa_regimenes(
         ].iloc[0]
         n_hh = int((sub["lisa_cluster_5pct"] == "HH").sum())
         n_ll = int((sub["lisa_cluster_5pct"] == "LL").sum())
+        n_fdr = int(sub["lisa_sig_fdr_5pct"].sum())
         ax.set_title(
             f"Régimen {reg}\n"
-            f"Moran_Rate I = {m_row['moran_rate_I']:.3f} (p = {m_row['moran_rate_p_sim']:.3f}) | HH={n_hh}, LL={n_ll}",
-            fontsize=9.8,
+            f"Moran_Rate I = {m_row['moran_rate_I']:.3f} (p = {m_row['moran_rate_p_sim']:.3f}) | "
+            f"Nominal: HH={n_hh}, LL={n_ll} | FDR<0.05: {n_fdr}",
+            fontsize=9.2,
         )
         ax.set_axis_off()
 
     leyenda = [
-        Patch(facecolor=COLORES_LISA["HH"], edgecolor="#555", label="HH — Hotspot (Alto-Alto)"),
-        Patch(facecolor=COLORES_LISA["LL"], edgecolor="#555", label="LL — Coldspot (Bajo-Bajo)"),
-        Patch(facecolor=COLORES_LISA["HL"], edgecolor="#555", label="HL — Enclave Alto-Bajo"),
-        Patch(facecolor=COLORES_LISA["LH"], edgecolor="#555", label="LH — Bajo-Alto"),
-        Patch(facecolor=COLORES_LISA["NS"], edgecolor="#555", label="NS — No significativo (p ≥ 0.05)"),
+        Patch(facecolor=COLORES_LISA["HH"], edgecolor="#555", label="HH — Alto-Alto (nominal)"),
+        Patch(facecolor=COLORES_LISA["LL"], edgecolor="#555", label="LL — Bajo-Bajo (nominal)"),
+        Patch(facecolor=COLORES_LISA["HL"], edgecolor="#555", label="HL — Enclave Alto-Bajo (nominal)"),
+        Patch(facecolor=COLORES_LISA["LH"], edgecolor="#555", label="LH — Bajo-Alto (nominal)"),
+        Patch(facecolor=COLORES_LISA["NS"], edgecolor="#555", label="NS — No significativo (p_sim ≥ 0.05)"),
     ]
     fig.legend(handles=leyenda, loc="lower center", ncol=5, frameon=True, bbox_to_anchor=(0.5, 0.02))
     fig.tight_layout(rect=[0, 0.07, 1, 0.94])
@@ -735,7 +916,7 @@ def graficar_gi_star_y_eb_2021_2024(
 
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 6.8))
     fig.suptitle(
-        "Régimen de Escalada (2021–2024) — Tasa Suavizada Bayesiano Empírico y Hotspots Getis-Ord Gi*",
+        "Régimen de Escalada (2021–2024) — Tasa Suavizada EB y Getis-Ord Gi* Exploratorio Nominal",
         fontsize=12.5,
         fontweight="bold",
         y=0.98,
@@ -758,17 +939,21 @@ def graficar_gi_star_y_eb_2021_2024(
     axes[0].set_title("Tasa Anual Suavizada Empirical Bayes (2021–2024)")
     axes[0].set_axis_off()
 
-    # Panel derecho: Getis-Ord Gi*
+    # Panel derecho: Getis-Ord Gi* (nominal exploratorio, explicitando conteo FDR-BH)
     colores_gi = geo["gi_star_categoria"].map(COLORES_GI).fillna("#e5e7e9")
     geo.plot(color=colores_gi, edgecolor="#ffffff", linewidth=0.25, ax=axes[1])
     gdf_prov.boundary.plot(color="#424242", linewidth=0.6, ax=axes[1])
     n_hot = int(geo["gi_star_categoria"].str.startswith("Hotspot").sum())
     n_cold = int(geo["gi_star_categoria"].str.startswith("Coldspot").sum())
-    axes[1].set_title(f"Getis-Ord Gi* sobre Tasa EB (Hotspots={n_hot}, Coldspots={n_cold})")
+    n_gi_fdr = int(sub["gi_star_sig_fdr_5pct"].sum())
+    axes[1].set_title(
+        f"Getis-Ord Gi* Nominal (p_sim < 0.05: Hot={n_hot}, Cold={n_cold} | FDR<0.05: {n_gi_fdr})",
+        fontsize=10.0,
+    )
     axes[1].set_axis_off()
 
     leyenda_gi = [
-        Patch(facecolor=COLORES_GI[k], edgecolor="#555", label=k)
+        Patch(facecolor=COLORES_GI[k], edgecolor="#555", label=f"{k} (nominal)" if k != "NS" else "NS (p_sim ≥ 0.05)")
         for k in ("Hotspot (99%)", "Hotspot (95%)", "Coldspot (95%)", "Coldspot (99%)", "NS")
     ]
     axes[1].legend(handles=leyenda_gi, loc="lower right", frameon=True, fontsize=8.0)
@@ -818,7 +1003,7 @@ def graficar_moran_scatter_y_provincial(
             fontsize=7.6,
             arrowprops={"arrowstyle": "->", "color": "#555", "lw": 0.7},
         )
-    axes[0].set_title("Diagrama de Dispersión de Moran (218 cantones, tasa EB)")
+    axes[0].set_title("Diagrama de Dispersión de Moran (218 cantones, tasa EB; color LISA nominal)")
     axes[0].set_xlabel("Tasa EB estandarizada (z)")
     axes[0].set_ylabel("Rezago espacial (W · z)")
     axes[0].legend(loc="upper left", fontsize=8.5)
@@ -828,7 +1013,11 @@ def graficar_moran_scatter_y_provincial(
     geo_p = gdf_prov.merge(sub_p, on="dpa_provin", how="left")
     colores_p = geo_p["lisa_cluster_5pct"].map(COLORES_LISA).fillna("#e5e7e9")
     geo_p.plot(color=colores_p, edgecolor="#2c3e50", linewidth=0.7, ax=axes[1])
-    axes[1].set_title("Clústeres LISA Provinciales (23 provincias, p < 0.05)")
+    n_p_fdr = int(sub_p["lisa_sig_fdr_5pct"].sum())
+    axes[1].set_title(
+        f"LISA Provincial Nominal (23 provincias, p_sim < 0.05 | FDR<0.05: {n_p_fdr})",
+        fontsize=10.0,
+    )
     axes[1].set_axis_off()
     leyenda = [
         Patch(facecolor=COLORES_LISA[k], edgecolor="#555", label=k)
@@ -876,29 +1065,89 @@ def _tabla_md(df: pd.DataFrame, max_filas: int | None = None) -> str:
 def renderizar_reporte_etapa4(
     tablas: dict[str, pd.DataFrame],
     figuras: dict[str, Path],
+    auditoria_fdr: dict[str, Any],
+    *,
+    permutations: int = PERMUTACIONES_DEFAULT,
+    seed: int = SEMILLA_ESPACIAL,
 ) -> str:
-    """Genera `reports/eda/etapa4_dependencia_espacial.md` de forma determinista."""
+    """Genera `reports/eda/etapa4_dependencia_espacial.md` diferenciando resultados nominales y FDR."""
     df_w = tablas["e4_diagnostico_matrices_w"]
     df_anual = tablas["e4_moran_global_anual_cantonal"]
     df_reg = tablas["e4_moran_global_regimenes"]
     df_lisa = tablas["e4_lisa_y_gi_cantonal_regimenes"]
     df_res_lisa = tablas["e4_resumen_clusters_lisa_por_regimen"]
+    df_res_gi = tablas["e4_resumen_gi_star_por_regimen"]
     df_lisa_prov = tablas["e4_lisa_provincial_regimenes"]
 
     anual_queen = df_anual[df_anual["matriz_w"] == "queen_cantonal"][
-        ["anio", "regimen", "homicidios_anio", "moran_I_tasa", "moran_p_sim_tasa", "moran_rate_I", "moran_rate_z_sim", "moran_rate_p_sim", "sig_moran_rate_5pct"]
+        [
+            "anio",
+            "regimen",
+            "homicidios_anio",
+            "moran_I_tasa",
+            "moran_p_sim_tasa",
+            "moran_rate_I",
+            "moran_rate_z_sim",
+            "moran_rate_p_sim",
+            "sig_moran_rate_5pct",
+        ]
     ]
 
-    top_hh_2124 = (
+    df_aud_cant = pd.DataFrame(auditoria_fdr["por_corte_cantonal"])[
+        [
+            "corte",
+            "familia_m",
+            "lisa_n_sig_nominal_5pct",
+            "lisa_n_sig_fdr_5pct",
+            "lisa_p_sim_min",
+            "lisa_p_fdr_min",
+            "gi_n_sig_nominal_5pct",
+            "gi_n_sig_fdr_5pct",
+            "gi_p_sim_min",
+            "gi_p_fdr_min",
+        ]
+    ]
+
+    top_hh_nom_2124 = (
         df_lisa[(df_lisa["corte"] == "2021-2024") & (df_lisa["lisa_cluster_5pct"] == "HH")]
         .sort_values("homicidios", ascending=False)[
-            ["dpa_canton", "provincia_etiqueta", "canton_etiqueta", "homicidios", "tasa_anual_media_100k", "tasa_eb_100k", "lisa_p_sim", "lisa_p_fdr", "gi_star_categoria"]
+            [
+                "dpa_canton",
+                "provincia_etiqueta",
+                "canton_etiqueta",
+                "homicidios",
+                "tasa_anual_media_100k",
+                "tasa_eb_100k",
+                "lisa_p_sim",
+                "lisa_p_fdr",
+                "lisa_cluster_fdr_5pct",
+                "gi_star_categoria",
+                "gi_star_p_fdr",
+                "gi_star_categoria_fdr",
+            ]
         ]
     )
 
     lisa_prov_2124 = df_lisa_prov[df_lisa_prov["corte"] == "2021-2024"][
-        ["dpa_provin", "provincia_etiqueta", "homicidios", "tasa_anual_media_100k", "tasa_eb_100k", "lisa_Is", "lisa_p_sim", "lisa_cluster_5pct"]
+        [
+            "dpa_provin",
+            "provincia_etiqueta",
+            "homicidios",
+            "tasa_anual_media_100k",
+            "tasa_eb_100k",
+            "lisa_Is",
+            "lisa_p_sim",
+            "lisa_p_fdr",
+            "lisa_cluster_5pct",
+            "lisa_cluster_fdr_5pct",
+        ]
     ].sort_values("tasa_eb_100k", ascending=False)
+
+    sens_654 = auditoria_fdr["sensibilidad_familias_conjuntas"]["tres_regimenes_disjuntos_m654"]
+    sens_872 = auditoria_fdr["sensibilidad_familias_conjuntas"]["cuatro_cortes_m872"]
+    total_lisa_fdr_cant = int(df_lisa["lisa_sig_fdr_5pct"].sum())
+    total_gi_fdr_cant = int(df_lisa["gi_star_sig_fdr_5pct"].sum())
+    total_lisa_fdr_prov = int(df_lisa_prov["lisa_sig_fdr_5pct"].sum())
 
     figuras_md = "\n".join(
         f"- `{k}` → `reports/figuras/fase6b/{p.name}`" for k, p in sorted(figuras.items())
@@ -908,7 +1157,12 @@ def renderizar_reporte_etapa4(
         "# Informe Técnico — Fase 6B, Etapa 4: Análisis de Dependencia Espacial",
         "",
         "**Tesis:** *Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador*  ",
-        f"**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = {PERMUTACIONES_DEFAULT}`, `semilla = {SEMILLA_ESPACIAL}`, `alpha = {ALPHA_ESPACIAL}`, pruebas locales `alternative = two-sided` (`libpysal` + `esda`).",
+        f"**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = {permutations}`, `semilla = {seed}`, `alpha = {ALPHA_ESPACIAL}`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` (`libpysal` + `esda`).",
+        "",
+        "> **Distinción metodológica crítica (Resultados Inferenciales vs. Exploratorios):**",
+        "> - **Evidencia inferencial confirmada (escala global):** La autocorrelación espacial **global** cantonal (`Moran_Rate` anual `2010–2024` y por regímenes) es una prueba única por mapa y resulta **estadísticamente significativa** en los 15 años y en los 5 cortes temporales (`p_sim ≤ 0.003`).",
+        f"> - **Evidencia inferencial confirmada (escala local tras FDR-BH):** Al corregir por pruebas múltiples con Benjamini-Hochberg (`alpha = 0.05`) sobre cada familia de `218` cantones (`23` provincias en escala provincial), **`{total_lisa_fdr_cant}` cantones resultan significativos en LISA (`Moran_Local_Rate`)**, **`{total_gi_fdr_cant}` cantones resultan significativos en Getis-Ord `Gi*`** y **`{total_lisa_fdr_prov}` provincias resultan significativas en LISA provincial**. En consecuencia, **no se declaran clústeres ni hotspots locales confirmados inferencialmente tras ajuste FDR** bajo la especificación actual (`M = {permutations}`).",
+        "> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.",
         "",
         "---",
         "",
@@ -921,7 +1175,7 @@ def renderizar_reporte_etapa4(
         "",
         "---",
         "",
-        "## 2. Autocorrelación espacial global: I de Moran y `Moran_Rate` (Assunção–Reis)",
+        "## 2. Autocorrelación espacial global (evidencia inferencial confirmada): I de Moran y `Moran_Rate`",
         "",
         "> **Justificación de `Moran_Rate`:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas.",
         "",
@@ -935,32 +1189,58 @@ def renderizar_reporte_etapa4(
         "",
         "---",
         "",
-        "## 3. Clústeres espaciales locales: LISA (`Moran_Local_Rate`) y Getis-Ord `Gi*`",
+        "## 3. Auditoría de pruebas múltiples (FDR-BH) y definición de familias de hipótesis",
         "",
-        "### 3.1 Evolución de la distribución de cantones y homicidios por clúster LISA (`p_sim < 0.05`)",
+        "### 3.1 Definición y justificación de la familia primaria de hipótesis",
+        "",
+        "- **Familia primaria adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).",
+        "- **Fundamento estadístico y sustantivo:**",
+        "  1. Cada régimen temporal (`2010–2017`, `2018–2020`, `2021–2024`) corresponde a un régimen estructural distinto (confirmado en las Etapas 1–2) y plantea una pregunta cartográfica independiente (mapa local del régimen), acorde con la práctica estándar en econometría espacial local (Anselin, 1995; Caldas de Castro y Singer, 2006).",
+        "  2. El corte `2010–2024_completo` es la **unión agregada** de los tres regímenes disjuntos; agrupar los cuatro cortes en una única familia de `872` pruebas (`4 × 218`) duplicaría la información de los mismos `38,565` homicidios e introduciría dependencia redundante artificial.",
+        "  3. `Moran_Local_Rate` (autocorrelación espacial local bivariada entre unidad y vecindario) y Getis-Ord `Gi*` (concentración espacial local de tasas suavizadas) contrastan hipótesis nulas distintas, por lo que forman familias separadas.",
+        "- **Verificación de neutralidad (sin sesgo de selección por significancia):** La familia por corte (`m = 218`) **no** fue elegida para obtener más resultados significativos. Como muestra la auditoría de sensibilidad inferior, bajo **las tres definiciones posibles** (`m = 218` por corte, `m = 654` sobre los 3 regímenes disjuntos y `m = 872` sobre los 4 cortes), el número de cantones que supera FDR-BH al 5% es exactamente el mismo:",
+        f"  - *Sensibilidad `m = 654` (3 regímenes disjuntos):* LISA FDR<0.05 = **`{sens_654['lisa_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_654['lisa_p_fdr_min']:.4f}`); `Gi*` FDR<0.05 = **`{sens_654['gi_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_654['gi_p_fdr_min']:.4f}`).",
+        f"  - *Sensibilidad `m = 872` (4 cortes conjuntos):* LISA FDR<0.05 = **`{sens_872['lisa_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_872['lisa_p_fdr_min']:.4f}`); `Gi*` FDR<0.05 = **`{sens_872['gi_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_872['gi_p_fdr_min']:.4f}`).",
+        f"- **Limitación de resolución discreta de permutaciones (`M = {permutations}`):** Con `M = {permutations}` permutaciones y prueba bilateral (`alternative = two-sided`), el valor `p_sim` discreto mínimo alcanzable en `esda` es `0.003` (en `2021–2024`, `12` cantones alcanzan exactamente ese piso en LISA, arrojando `p_fdr = 0.003 × 218 / 12 = 0.0545 > 0.05`, y `6` cantones en `Gi*`, arrojando `p_fdr_min = 0.0898 > 0.05`). Esta cota discreta limita la potencia bajo FDR con `M = 999`; no obstante, manteniendo intacta la especificación reproducible de la Fase 6B, se reporta con rigor que **ningún cantón supera el umbral inferencial FDR del 5%**.",
+        "",
+        "### 3.2 Tabla de auditoría: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)",
+        "",
+        _tabla_md(df_aud_cant),
+        "",
+        "---",
+        "",
+        "## 4. Análisis espacial local: contraste entre patrones exploratorios nominales y resultados inferenciales FDR-BH",
+        "",
+        "### 4.1 LISA cantonal (`Moran_Local_Rate`): distribución nominal exploratoria vs. inferencial FDR-BH",
         "",
         _tabla_md(df_res_lisa),
         "",
-        "### 3.2 Focos críticos `HH` (Alto-Alto) en el régimen de escalada (`2021–2024`, top 20 por homicidios)",
+        "### 4.2 Getis-Ord `Gi*` cantonal (sobre tasa EB): distribución nominal exploratoria vs. inferencial FDR-BH",
         "",
-        _tabla_md(top_hh_2124, max_filas=20),
+        _tabla_md(df_res_gi),
         "",
-        "### 3.3 Contraste a escala provincial (`2021–2024`, 23 provincias)",
+        "### 4.3 Patrón exploratorio nominal `HH` en el régimen `2021–2024` (sin confirmación inferencial FDR; top 20 por homicidios)",
         "",
-        "> **Nota metodológica:** Con `N = 23` provincias la potencia estadística de las pruebas locales LISA es limitada; se reporta como referencia macro-regional complementaria a la granularidad cantonal (`218` unidades).",
+        "> **Advertencia inferencial:** Los `22` cantones clasificados como `HH` nominal (`p_sim < 0.05`, `52.21%` de los homicidios del régimen `2021–2024`) **NO superan el umbral `p_fdr < 0.05`** (`lisa_cluster_fdr_5pct = NS` y `gi_star_categoria_fdr = NS` en todos los casos). Se reportan únicamente como caracterización exploratoria del corredor de alta incidencia, no como clústeres o hotspots confirmados inferencialmente tras ajuste por pruebas múltiples.",
+        "",
+        _tabla_md(top_hh_nom_2124, max_filas=20),
+        "",
+        "### 4.4 Contraste a escala provincial (`2021–2024`, 23 provincias — nominal vs. FDR-BH)",
+        "",
+        "> **Nota metodológica:** Con `N = 23` provincias la potencia estadística local es reducida; además, tras el ajuste FDR-BH sobre la familia de `23` provincias, **`0` provincias resultan significativas** (`lisa_cluster_fdr_5pct = NS` en los cuatro cortes).",
         "",
         _tabla_md(lisa_prov_2124, max_filas=15),
         "",
         "---",
         "",
-        "## 4. Implicación para el modelado espaciotemporal (Fase 7)",
+        "## 5. Implicación para el modelado espaciotemporal (Fase 7)",
         "",
-        "- La presencia sostenida y estadísticamente significativa de **autocorrelación espacial positiva (`Moran_Rate I > 0`, `p_sim = 0.001`)** y la concentración de una fracción dominante de los homicidios en un corredor espacial contiguo de clústeres `HH` confirman que los cantones **no son observaciones espacialmente independientes**.",
-        "- En consecuencia, el modelado de la Fase 7 deberá incorporar explícitamente estructura espacial (rezagos espaciales `W · y`, efectos aleatorios espaciales o arquitecturas espaciotemporales / panel espacial) y considerar tasas suavizadas o modelos de conteo con *offset* poblacional para proteger las estimaciones frente a la inflación de ceros y los números pequeños.",
+        "- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, `p_sim = 0.001` en `2021–2024` y significativa en los 15 años `2010–2024`, robusta frente a `KNN-6`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.",
+        "- **Lectura cautelosa de la escala local:** Aunque los mapas locales nominales (`p_sim < 0.05`) sugieren de forma exploratoria una fuerte concentración en el eje costero (`Guayas–Los Ríos–El Oro`), **ningún cantón individual queda confirmado inferencialmente tras FDR-BH con `M = 999`**. Por tanto, la Fase 7 debe introducir estructura espacial **a nivel de todo el sistema de 218 cantones** (matriz `W` topológica, rezagos espaciales `W · y`, efectos aleatorios espaciales o modelos espaciotemporales de conteo con *offset* poblacional), evitando decisiones de modelado basadas en etiquetas locales nominales tratadas como certeza inferencial.",
         "",
         "---",
         "",
-        "## 5. Artefactos generados en la Etapa 4",
+        "## 6. Artefactos generados en la Etapa 4",
         "",
         "### Tablas reproducibles (`reports/eda/tablas_fase6b/`)",
         "",
@@ -1007,7 +1287,7 @@ def ejecutar_etapa4(
         seed=seed,
     )
 
-    # 3. Moran global + LISA + Gi* por régimen (cantonal y provincial)
+    # 3. Moran global + LISA + Gi* por régimen (cantonal y provincial) con ajuste FDR-BH
     df_moran_reg, df_lisa_cant, df_res_lisa, df_lisa_prov = (
         analizar_moran_y_local_por_regimen(
             insumos,
@@ -1018,6 +1298,8 @@ def ejecutar_etapa4(
             seed=seed,
         )
     )
+    df_res_gi = resumir_gi_star_por_corte(df_lisa_cant)
+    auditoria_fdr = construir_auditoria_pruebas_multiples(df_lisa_cant, df_lisa_prov)
 
     tablas: dict[str, pd.DataFrame] = {
         "e4_diagnostico_matrices_w": df_w,
@@ -1025,6 +1307,7 @@ def ejecutar_etapa4(
         "e4_moran_global_regimenes": df_moran_reg,
         "e4_lisa_y_gi_cantonal_regimenes": df_lisa_cant,
         "e4_resumen_clusters_lisa_por_regimen": df_res_lisa,
+        "e4_resumen_gi_star_por_regimen": df_res_gi,
         "e4_lisa_provincial_regimenes": df_lisa_prov,
     }
 
@@ -1064,6 +1347,7 @@ def ejecutar_etapa4(
         "semilla": seed,
         "permutaciones": permutations,
         "alpha": ALPHA_ESPACIAL,
+        "auditoria_pruebas_multiples": auditoria_fdr,
         "hashes_sha256": insumos.hashes_sha256,
         "resumen_validacion": insumos.resumen_validacion,
         "tablas_generadas": sorted(f"{k}.csv" for k in tablas.keys()),
@@ -1071,7 +1355,13 @@ def ejecutar_etapa4(
     }
     escribir_json_atomico(metadatos, tablas_dir / "e4_metadatos_validacion.json")
 
-    contenido_md = renderizar_reporte_etapa4(tablas=tablas, figuras=figuras)
+    contenido_md = renderizar_reporte_etapa4(
+        tablas=tablas,
+        figuras=figuras,
+        auditoria_fdr=auditoria_fdr,
+        permutations=permutations,
+        seed=seed,
+    )
     escribir_texto_atomico(report_path, contenido_md)
 
     return ResultadoEtapa4(

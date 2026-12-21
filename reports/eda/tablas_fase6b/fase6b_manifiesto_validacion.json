@@ -1,11 +1,26 @@
 {
   "decisiones_fase7": {
     "dependencia_espacial": {
+      "familia_fdr_primaria": "por_corte_temporal_y_estadistico",
+      "gi_star_n_coldspots_nominal_exploratorio_2021_2024": 46,
+      "gi_star_n_hotspots_nominal_exploratorio_2021_2024": 21,
+      "gi_star_n_sig_fdr_2021_2024": 0,
       "islas_topologicas_queen_cantonal": 0,
+      "lisa_n_cantones_hh_fdr_2021_2024": 0,
+      "lisa_n_cantones_hh_nominal_exploratorio_2021_2024": 22,
+      "lisa_n_cantones_sig_fdr_2021_2024": 0,
+      "lisa_pct_homicidios_hh_nominal_exploratorio_2021_2024": 52.21,
+      "metodo_ajuste_local": "Benjamini-Hochberg (fdr_bh)",
       "moran_rate_I_cantonal_2021_2024": 0.5262,
       "moran_rate_p_provincial_2021_2024": 0.092,
-      "n_cantones_hh_2021_2024": 22,
-      "pct_homicidios_hh_2021_2024": 52.21
+      "sensibilidad_conjunta_m872": {
+        "gi_n_sig_fdr_5pct": 0,
+        "gi_p_fdr_min": 0.0769,
+        "lisa_n_sig_fdr_5pct": 0,
+        "lisa_p_fdr_min": 0.0688,
+        "m": 872
+      },
+      "tamano_familia_cantonal_m": 218
     },
     "dinamica_temporal": {
       "acf_lag1_diff1": -0.3402,
@@ -62,7 +77,7 @@
   },
   "detalle_etapas": [
     {
-      "duracion_seg": 10.12,
+      "duracion_seg": 39.99,
       "etapa": 1,
       "n_figuras": 6,
       "n_tablas": 15,
@@ -70,7 +85,7 @@
       "reporte": "etapa1_descriptivo_univariable.md"
     },
     {
-      "duracion_seg": 9.64,
+      "duracion_seg": 9.66,
       "etapa": 2,
       "n_figuras": 5,
       "n_tablas": 7,
@@ -78,7 +93,7 @@
       "reporte": "etapa2_dinamica_temporal.md"
     },
     {
-      "duracion_seg": 9.83,
+      "duracion_seg": 8.56,
       "etapa": 3,
       "n_figuras": 5,
       "n_tablas": 10,
@@ -86,15 +101,15 @@
       "reporte": "etapa3_relaciones_multivariables.md"
     },
     {
-      "duracion_seg": 37.17,
+      "duracion_seg": 32.64,
       "etapa": 4,
       "n_figuras": 4,
-      "n_tablas": 6,
+      "n_tablas": 7,
       "nombre": "Dependencia espacial",
       "reporte": "etapa4_dependencia_espacial.md"
     }
   ],
-  "duracion_total_seg": 67.83,
+  "duracion_total_seg": 91.59,
   "etapas_ejecutadas": [
     1,
     2,
@@ -161,5 +176,5 @@
     "total_homicidios_verificado": 38565
   },
   "total_figuras_png": 20,
-  "total_tablas_csv": 38
+  "total_tablas_csv": 39
 }
