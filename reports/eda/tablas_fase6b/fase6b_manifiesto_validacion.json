@@ -1,0 +1,165 @@
+{
+  "decisiones_fase7": {
+    "dependencia_espacial": {
+      "islas_topologicas_queen_cantonal": 0,
+      "moran_rate_I_cantonal_2021_2024": 0.5262,
+      "moran_rate_p_provincial_2021_2024": 0.092,
+      "n_cantones_hh_2021_2024": 22,
+      "pct_homicidios_hh_2021_2024": 52.21
+    },
+    "dinamica_temporal": {
+      "acf_lag1_diff1": -0.3402,
+      "chow_2021_F": 510.9098,
+      "chow_2021_p": 0.0,
+      "fuerza_estacionalidad_FS_nacional": 0.0094,
+      "fuerza_tendencia_FT_nacional": 0.9312,
+      "orden_diferenciacion_sugerido": {
+        "D_base": 0,
+        "D_sensibilidad": 1,
+        "d": 1
+      },
+      "salto_enero_poblacion_pct": 1.3552
+    },
+    "invariantes_datos": {
+      "gini_cantonal": 0.8025,
+      "gini_provincial": 0.6955,
+      "pct_ceros_cantonal_mensual": 74.98,
+      "pct_homicidios_regimen_2021_2024": 57.46,
+      "total_homicidios_2010_2024": 38565
+    },
+    "seleccion_multivariable": {
+      "correlaciones_contemporaneas_diff1_sig_fdr": 0,
+      "covariables_cantonal_exogenas_disponibles": [],
+      "covariables_nacional_diff1_vif_lt_5": [
+        "ipc_general_var_mensual_pct",
+        "ipc_general_var_anual_pct",
+        "ipc_alimentos_var_anual_pct",
+        "razon_empleo_formal_sin_ssc_poblacion_nac",
+        "participacion_empleo_joven_sin_ssc_pct",
+        "salario_promedio_real"
+      ],
+      "covariables_nacional_niveles_vif_lt_5": [
+        "ipc_general_var_mensual_pct",
+        "ipc_alimentos_var_anual_pct",
+        "razon_empleo_formal_sin_ssc_poblacion_nac",
+        "salario_promedio_real"
+      ],
+      "covariables_provincial_limpias_vif_lt_5": [
+        "razon_empleo_formal_priv_pub_poblacion",
+        "participacion_empleo_privado_pct"
+      ],
+      "escaladores_recomendados_solo_train": {
+        "series_con_colas_pesadas": "RobustScaler",
+        "series_diferenciadas_diff1": "StandardScaler"
+      },
+      "mejor_rezago_ccf_nacional_diff1": {
+        "ccf_pearson": -0.2633,
+        "lag_meses": 5,
+        "p_fdr": 0.0322,
+        "variable": "ipc_alimentos_var_anual_pct"
+      }
+    }
+  },
+  "detalle_etapas": [
+    {
+      "duracion_seg": 10.12,
+      "etapa": 1,
+      "n_figuras": 6,
+      "n_tablas": 15,
+      "nombre": "Descriptivo y univariable",
+      "reporte": "etapa1_descriptivo_univariable.md"
+    },
+    {
+      "duracion_seg": 9.64,
+      "etapa": 2,
+      "n_figuras": 5,
+      "n_tablas": 7,
+      "nombre": "Dinámica temporal",
+      "reporte": "etapa2_dinamica_temporal.md"
+    },
+    {
+      "duracion_seg": 9.83,
+      "etapa": 3,
+      "n_figuras": 5,
+      "n_tablas": 10,
+      "nombre": "Relaciones multivariables",
+      "reporte": "etapa3_relaciones_multivariables.md"
+    },
+    {
+      "duracion_seg": 37.17,
+      "etapa": 4,
+      "n_figuras": 4,
+      "n_tablas": 6,
+      "nombre": "Dependencia espacial",
+      "reporte": "etapa4_dependencia_espacial.md"
+    }
+  ],
+  "duracion_total_seg": 67.83,
+  "etapas_ejecutadas": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "fase": "fase6b_eda_multivariable_consolidado",
+  "generar_figuras": true,
+  "hashes_sha256_insumos": {
+    "homi_final.parquet": "c4fcdbeee54f9c4daa1727f5ef6a0d2d22a761aa8c37cfd3ca650f23ec19fa15",
+    "panel_nacional_mensual.parquet": "e5444ee0dcab71b52e3ea7f0f8fa02765df48c679930ee996924fefd0c8b07f1",
+    "panel_provincial_mensual.parquet": "2a055c0930fa18442a220cc23468885545b39aaf6b4ea8ac5c10e8e80139048d",
+    "poblacion_cantonal_2010_2035.parquet": "bd534ae7f5d5fd2d24eac1e5fa7b45302303f143a1ae7efec0b362d411a3d77b",
+    "tasas_homicidios_cantonal_anual.parquet": "4eb18d0fe673bbc178adf0ff078e2a984cd941f57575818c334f9a3f0655717b",
+    "tasas_homicidios_cantonal_mensual.parquet": "67410a12b31bf494806074f66b7b9fd41d303ff9205cd59fa39f1fbf2fc16e6a",
+    "unidades_cantonales_continental.gpkg": "ad6cc43ae0724e0b2459a5ebbfb9670a1fe694fa73176d20946d0800238e806a"
+  },
+  "inmutabilidad_sha256_verificada": true,
+  "parametros_espaciales": {
+    "permutaciones": 999,
+    "semilla": 42
+  },
+  "reporte_maestro": "resumen_eda_multivariable_fase6b.md",
+  "resumen_validacion": {
+    "conservacion_exacta": true,
+    "dimensiones": {
+      "cantonal_anual": [
+        3270,
+        13
+      ],
+      "cantonal_mensual": [
+        39240,
+        15
+      ],
+      "homi_final": [
+        38565,
+        21
+      ],
+      "nacional": [
+        180,
+        30
+      ],
+      "poblacion": [
+        5746,
+        11
+      ],
+      "provincial": [
+        4140,
+        16
+      ]
+    },
+    "homicidios_por_escala": {
+      "cantonal_anual": 38565,
+      "cantonal_mensual": 38565,
+      "homi_final": 38565,
+      "nacional": 38565,
+      "provincial": 38565
+    },
+    "n_cantones_continentales": 218,
+    "n_cantones_poblacion_total": 221,
+    "n_provincias_continentales": 23,
+    "periodo_max": "2024-12",
+    "periodo_min": "2010-01",
+    "total_homicidios_verificado": 38565
+  },
+  "total_figuras_png": 20,
+  "total_tablas_csv": 38
+}

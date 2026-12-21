@@ -22,6 +22,7 @@
 | `poblacion_cantonal_2010_2035.parquet` | `bd534ae7f5d5fd2d...` |
 | `tasas_homicidios_cantonal_anual.parquet` | `4eb18d0fe673bbc1...` |
 | `tasas_homicidios_cantonal_mensual.parquet` | `67410a12b31bf494...` |
+| `unidades_cantonales_continental.gpkg` | `ad6cc43ae0724e0b...` |
 
 ---
 
