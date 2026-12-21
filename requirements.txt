@@ -26,5 +26,18 @@ matplotlib>=3.9
 # (Reutiliza además pandas, numpy, pyarrow, geopandas, shapely, pyogrio y unidecode de Fases 1-5.)
 openpyxl>=3.1,<4.0
 
+# ======== FASE 6B ========
+# EDA espaciotemporal, estadística espacial (PySAL), malla H3, quiebres, series y mapas interactivos
+scipy==1.18.1
+seaborn==0.13.2
+libpysal==4.15.1
+esda==2.10.0
+pointpats==2.6.0
+h3==4.5.1
+ruptures==1.1.10
+statsmodels==0.15.0
+plotly==7.2.0
+folium==1.0.0
+
 # ======== TESTING: PRUEBAS UNITARIAS E INTEGRACIÓN ========
 pytest>=8.0

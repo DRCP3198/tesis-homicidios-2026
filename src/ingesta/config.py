@@ -402,3 +402,43 @@ ANIO_FIN_VENTANA_PLAN_FASE6A = 2023    # Corte original del Plan de Tesis (2024 
 ANIO_FIN_POBLACION_INEC = 2035         # Último año del tabulado de proyecciones INEC (2010-2035)
 CRS_METRICO_FASE6A = 32717             # WGS 84 / UTM Zona 17 Sur (metros, Ecuador continental)
 
+
+# ============================================================================
+# FASE 6B: EDA ESPACIOTEMPORAL Y CORRELACIONES
+# ============================================================================
+# Configuración centralizada de Fase 6B (EDA temporal, espacial formal y
+# correlaciones OE1). Conserva intactas las constantes de Fases 1–5 y Fase 6A.
+
+# ── Cortes temporales y control estricto anti-data-leakage ──
+ANIO_CORTE_ANALISIS = 2023             # Corte analítico principal (Plan de Tesis 2010-2023)
+ANIO_TEST = 2024                       # Año reservado de prueba fuera de muestra (extensión 2024)
+ANIO_MAX_CORRELACIONES_FASE6B = ANIO_TEST - 1  # Filtro estricto `anio <= ANIO_TEST - 1` (evita leakage)
+SEMILLA_ALEATORIA_FASE6B = 42          # Semilla determinista para permutaciones (Moran, Gi*, Ripley)
+
+# ── Directorios de salida de Fase 6B ──
+DATA_PROCESSED_FASE6B_DIR = PROCESSED_DIR / "fase6b"
+REPORTS_FIGURES_EDA_DIR = REPORTS_DIR / "figures" / "eda"
+
+# ── Nombres base y rutas de artefactos de salida de Fase 6B ──
+NOMBRE_CATALOGO_HITOS_FASE6B = "catalogo_hitos_seguridad_mensual.parquet"
+NOMBRE_SERIES_TEMPORALES_FASE6B = "series_temporales_eda_6b.parquet"
+NOMBRE_UNIDADES_H3_FASE6B = "unidades_espaciales_h3.gpkg"
+CAPA_UNIDADES_H3_FASE6B = "unidades_espaciales_h3"
+NOMBRE_ESTADISTICOS_ESPACIALES_FASE6B = "estadisticos_espaciales_6b.parquet"
+NOMBRE_CORRELACIONES_OE1_FASE6B = "correlaciones_exogenas_oe1_6b.parquet"
+NOMBRE_REPORTE_EDA_FASE6B = "reporte_eda_espaciotemporal_6b.md"
+NOMBRE_EXCEL_INSPECCION_FASE6B = "inspeccion_visual_fase6b.xlsx"
+
+SALIDA_CATALOGO_HITOS_FASE6B = DATA_PROCESSED_FASE6B_DIR / NOMBRE_CATALOGO_HITOS_FASE6B
+SALIDA_SERIES_TEMPORALES_FASE6B = DATA_PROCESSED_FASE6B_DIR / NOMBRE_SERIES_TEMPORALES_FASE6B
+SALIDA_UNIDADES_H3_FASE6B = DATA_PROCESSED_FASE6B_DIR / NOMBRE_UNIDADES_H3_FASE6B
+SALIDA_ESTADISTICOS_ESPACIALES_FASE6B = DATA_PROCESSED_FASE6B_DIR / NOMBRE_ESTADISTICOS_ESPACIALES_FASE6B
+SALIDA_CORRELACIONES_OE1_FASE6B = DATA_PROCESSED_FASE6B_DIR / NOMBRE_CORRELACIONES_OE1_FASE6B
+SALIDA_REPORTE_EDA_FASE6B = REPORTS_EDA_DIR / NOMBRE_REPORTE_EDA_FASE6B
+SALIDA_EXCEL_INSPECCION_FASE6B = REPORTS_EDA_DIR / NOMBRE_EXCEL_INSPECCION_FASE6B
+
+# ── Parámetros de presupuesto RAM (8 GB) y escala micro-espacial ──
+H3_RESOLUCION_FASE6B = 8               # Hexágonos Uber H3 (~0.74 km², arista ~460 m, escala ~1 km)
+H3_SOLO_CELDAS_ACTIVAS_FASE6B = True   # Acota malla H3 / KDE / Ripley a celdas activas y focos urbanos
+
+
