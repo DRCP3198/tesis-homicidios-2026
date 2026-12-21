@@ -1,19 +1,20 @@
-# Preprocesamiento de Datos de Homicidios — Ecuador (2010-2024)
+# Preprocesamiento y Armonización Espacio-Temporal de Homicidios — Ecuador (2010–2024)
 
 ## Descripción
 
-Pipeline de preprocesamiento de datos de homicidios para Ecuador continental,
-migrado desde R (En colavoración con los docentes) a Python 3.13. Incluye limpieza textual, numerica, validación geoespacial,
-reparación de coordenadas corruptas y exportación de datos limpios para modelos
-de series temporales.
+Pipeline reproducible en Python 3.13 para el análisis espacio-temporal de homicidios intencionales en Ecuador continental (2010–2024), migrado inicialmente desde R en colaboración con los docentes y extendido con fuentes institucionales exógenas (INEC y BCE):
+
+- **Fases 1–5 (Preprocesamiento y Georreferenciación):** ingesta de datos crudos, limpieza y normalización textual, filtrado temporal (`<= 2024`) y geográfico (exclusión continental con trazabilidad separada de Galápagos), validación topológica punto-en-polígono, reparación de coordenadas corruptas (4 escenarios decimales), exportación multiformato (CSV, Parquet, GeoPackage), auditoría contable integral y mapas diagnósticos a 300 DPI.
+- **Fase 6A (Unidades Espaciales, Tasas y Series Exógenas):** auditoría de solo lectura de libros Excel crudos, armonización de los 221 cantones INEC (218 continentales + 3 insulares, puente La Concordia `0808 -> 2302` y disolución de 3 ex-ZND), cálculo de tasas cantonales anuales y mensuales por cada 100,000 habitantes en `EPSG:32717`, y construcción verificada de los paneles mensuales de IPC (BCE) y empleo/remuneraciones REESS (INEC) sin pseudorreplicación.
 
 ## Requisitos
 
-- Python 3.13 (usar `py -3.13` en Windows)
-  para instalarlo en powerchel ingresar: 
-    winget install -e --id Python.Python.3.13 --scope user
-- Entorno virtual (`.venv`)
-- Dependencias: ver `requirements.txt`
+- Python 3.13 (usar `py -3.13` en Windows). Para instalarlo desde PowerShell:
+  ```powershell
+  winget install -e --id Python.Python.3.13 --scope user
+  ```
+- Entorno virtual aislado (`.venv`)
+- Dependencias declaradas por fase en `requirements.txt`
 
 ## Instalación
 
@@ -21,98 +22,241 @@ de series temporales.
 # Crear entorno virtual
 py -3.13 -m venv .venv
 
-# Para permitir la ejecución de scripts solo para esta ventana abierta
+# Permitir ejecución de scripts solo en la sesión actual de PowerShell
 Set-ExecutionPolicy Unrestricted -Scope Process
 
-# Activar
+# Activar entorno virtual
 .\.venv\Scripts\Activate.ps1
 
-# Instalar dependencias
+# Instalar dependencias (Fases 1-5, Fase 6A y Testing)
 python -m pip install -r requirements.txt
 ```
-## Eliminacion del entorno en caso de error (eliminar procesos python en adminsitrador de tareas)
+
+### Eliminación / reconstrucción del entorno virtual en caso de error
 
 ```powershell
-# Eliminar entorno virtual
+# (Cerrar antes procesos de python en el Administrador de tareas si estuvieran bloqueando .venv)
 Remove-Item -Recurse -Force .venv
-```
 
-## Forzar la cracion del entorno
-
-```powershell
+# Forzar recreación copiando binarios en lugar de enlaces simbólicos
 py -3.13 -m venv .venv --copies
 ```
 
+## Uso Rápido (PowerShell)
 
-## Uso
+Todas las rutas y constantes principales (Fases 1–5 y Fase 6A) están centralizadas en `src/ingesta/config.py`.
+
+### A. Ejecutar todo desde 0 vía `main.py` (orquestador raíz)
 
 ```powershell
-# Activar el entorno virtual (si no está activo)
+# Activar el entorno virtual (o invocar directamente .\.venv\Scripts\python.exe)
 .\.venv\Scripts\Activate.ps1
 
-# 1. Ejecutar el pipeline completo de extremo a extremo (Fases 1 a 5)
+# 1. Menú interactivo (permite elegir: TODO, solo Fases 1-5, solo Fase 6A,
+#    Fase 6A con auditoría o un módulo individual de Fase 6A)
 python main.py
 
-# 2. Ejecutar de forma independiente los submódulos de la Fase 5
-#    (leen directamente el artefacto georreferenciado de la Fase 4 sin repetir todo)
-python -m src.exportacion.exportador          # Genera CSV, Parquet y GeoPackage (.gpkg)
-python -m src.reportes.metricas_pipeline      # Genera auditoría JSON + resumen Markdown
-python -m src.visualizacion.mapa_diagnostico  # Genera el mapa diagnóstico a 300 DPI
+# 2. Ver todas las banderas CLI disponibles en main.py
+python main.py --help
 
-# 3. Ejecutar la batería completa de pruebas automatizadas (pytest)
+# 3. Ejecutar TODO desde 0 en modo no interactivo (Fases 1-5 + Fase 6A)
+python main.py --todo
+
+# 4. Ejecutar TODO desde 0 incluyendo la auditoría previa de los Excel crudos
+python main.py --todo --incluir-auditoria
+
+# 5. Ejecutar bloques individuales o módulos específicos de Fase 6A
+python main.py --fase 1-5
+python main.py --fase 6a
+python main.py --fase 6a --incluir-auditoria
+python main.py --modulo-fase6a auditar_exogenas
+python main.py --modulo-fase6a unidades_espaciales
+python main.py --modulo-fase6a series_exogenas
+```
+
+### B. Ejecutar todo desde 0 vía comandos directos por módulo
+
+```powershell
+# Activar el entorno virtual
+.\.venv\Scripts\Activate.ps1
+
+# 1. Fases 1 a 5 (genera data/processed/homi_final.parquet y artefactos de Fase 5)
+python main.py --fase 1-5
+
+#    (Opcional) Re-ejecutar solo submódulos de Fase 5 leyendo homi_georreferenciado.parquet:
+python -m src.exportacion.exportador          # CSV, Parquet y GeoPackage (.gpkg)
+python -m src.reportes.metricas_pipeline      # Auditoría JSON + resumen Markdown
+python -m src.visualizacion.mapa_diagnostico  # Mapas diagnósticos a 300 DPI
+
+# 2. Fase 6A completa con el orquestador dedicado (unidades_espaciales -> series_exogenas)
+python -m src.eda_espaciotemporal.ejecutar_fase6a
+
+#    (Opcional) Fase 6A completa incluyendo Etapa 1 (auditar_exogenas):
+python -m src.eda_espaciotemporal.ejecutar_fase6a --incluir-auditoria
+
+# 3. O bien ejecutar los 3 módulos de Fase 6A uno por uno en orden:
+python -m src.eda_espaciotemporal.auditar_exogenas
+python -m src.eda_espaciotemporal.unidades_espaciales
+python -m src.eda_espaciotemporal.series_exogenas
+
+# 4. Ejecutar la batería completa de pruebas automatizadas (pytest)
 python -m pytest tests/ -v
 ```
 
 ## Estructura del Proyecto
 
-```
-D:\Tesis\
+```text
+tesis-homicidios-2026/
 ├── data/
-│   ├── raw/                  # Datos BRUTOS originales (inmutables)
+│   ├── raw/                             # Datos BRUTOS originales (inmutables, solo lectura)
 │   │   ├── base_homi_2010_2025.csv
-│   │   └── cartografia/      # Shapefiles cantonales (nxcantones.shp)
-│   ├── interim/              # Puntos de control intermedios por fase (Parquet)
-│   └── processed/            # Entregables FINALES limpios (CSV, Parquet, GeoPackage)
+│   │   ├── cartografia/                 # Shapefile cantonal oficial INEC (nxcantones.shp)
+│   │   └── variables_adicionales/       # 3 libros Excel institucionales de Fase 6A (INEC y BCE)
+│   ├── interim/                         # Checkpoints intermedios por fase (Parquet)
+│   └── processed/                       # Entregables FINALES verificados
+│       ├── homi_Final_Continental_Etiquetado.csv
+│       ├── homi_final.parquet
+│       ├── homi_final.gpkg
+│       ├── homi_galapagos_referencia.parquet
+│       └── fase6a/                      # 6 artefactos de Fase 6A (5 Parquet + 1 GeoPackage EPSG:32717)
 ├── src/
-│   ├── ingesta/              # Carga inicial y configuración centralizada (config.py)
-│   ├── limpieza/             # Normalización textual (Fase 2) y filtros (Fase 3)
-│   ├── validacion_geo/       # Cartografía, sjoin topológico, reparación decimal y ensamble (Fase 4)
-│   ├── exportacion/          # Selección de 21 columnas, tipado y escritura multiformato (Fase 5)
-│   ├── reportes/             # Auditorías de caracteres, conteos de control y métricas del pipeline
-│   ├── visualizacion/        # Mapa diagnóstico continental desatendido a 300 DPI (Fase 5)
-│   └── utils/                # Funciones transversales reutilizables (texto.py)
-├── reports/                  # Salidas de auditoría (auditoria_pipeline.json/.md) y figuras/
-├── notebooks/                # Jupyter para exploración
-├── tests/                    # Pruebas unitarias y de integración (pytest)
-├── R_legacy/                 # Código R original (referencia metodológica)
-├── main.py                   # Orquestador general del pipeline
-├── requirements.txt          # Dependencias Python
-└── README.md                 # Documentación general y guía de Git
+│   ├── ingesta/                         # Carga inicial (Fase 1) y configuración centralizada (config.py)
+│   ├── limpieza/                        # Normalización textual (Fase 2) y filtros temporal/insular (Fase 3)
+│   ├── validacion_geo/                  # Cartografía, sjoin, reparación decimal, insular y ensamble (Fase 4)
+│   ├── exportacion/                     # Selección de 21 columnas, tipado y exportación multiformato (Fase 5)
+│   ├── reportes/                        # Auditorías de caracteres, conteos y métricas del pipeline
+│   ├── visualizacion/                   # Mapas diagnósticos continental y Galápagos a 300 DPI (Fase 5)
+│   ├── eda_espaciotemporal/             # Fase 6A: auditoría, unidades espaciales, exógenas y orquestador CLI
+│   │   ├── auditar_exogenas.py
+│   │   ├── unidades_espaciales.py
+│   │   ├── series_exogenas.py
+│   │   └── ejecutar_fase6a.py
+│   └── utils/                           # Funciones transversales reutilizables (texto.py)
+├── reports/
+│   ├── auditoria_pipeline.json          # Auditoría estructurada (Fases 1-5)
+│   ├── auditoria_pipeline.md            # Resumen ejecutivo Markdown (Fases 1-5)
+│   ├── figuras/                         # Mapas diagnósticos continental y Galápagos (300 DPI)
+│   └── eda/                             # Reportes Markdown deterministas de Fase 6A
+├── notebooks/                           # Jupyter para exploración
+├── tests/                               # Suite de pruebas unitarias e integración E2E (pytest)
+├── R_legacy/                            # Código R original (referencia metodológica)
+├── main.py                              # Orquestador raíz (menú interactivo + CLI Fases 1-5 y Fase 6A)
+├── requirements.txt                     # Dependencias Python organizadas por fase
+└── README.md                            # Documentación general y guía colaborativa de Git
 ```
 
 ## Fases del Pipeline
 
 | Fase | Descripción | Estado |
-|------|-------------|--------|
-| 1. Revicion de datos y Renombrado | Lectura CSV + renombrado 21 columnas | ✅ |
-| 2. Limpieza Textual | Mayúsculas, tildes, espacios | ✅ |
-| 3. Filtrado | Año ≤2024, sin Galápagos | ✅ |
-| 4. Validación Geoespacial | Point-in-polygon + reparación coords | ✅ |
-| 5. Exportación Final | CSV, Parquet, GeoPackage + Auditoría + Mapa | ✅ |
-| 6. Series Temporales | Agregación, modelado (futuro) | ⬜ |
+|---|---|---|
+| **1. Ingesta y Renombrado** | Lectura CSV (`base_homi_2010_2025.csv`) + renombrado de 21 columnas | ✅ |
+| **2. Limpieza Textual** | `strip()` + `UPPER` + `unidecode` en 13 columnas + auditoría regex | ✅ |
+| **3. Filtrado** | Ventana `anio_hecho <= 2024` y separación continental / Galápagos | ✅ |
+| **4. Validación Geoespacial** | Homologación cantonal, `sjoin` punto-en-polígono, reparación decimal (4 escenarios) y ensamble | ✅ |
+| **5. Exportación y Auditoría** | CSV, Parquet, GeoPackage, trazabilidad insular separada, auditoría contable y mapas 300 DPI | ✅ |
+| **6A. Unidades Espaciales y Exógenas** | Auditoría Excel, población/tasas cantonales (`EPSG:32717`) y paneles mensuales IPC + REESS | ✅ |
+| **6B. EDA Espacio-Temporal** | Análisis exploratorio estadístico, autocorrelación espacial y modelado (próxima fase) | ⬜ |
 
-## Entregables Generados en la Fase 5
+## Entregables Generados en las Fases 1–5
 
-Al concluir la **Fase 5**, el sistema consolida las **21 variables limpias** definidas en `docs/diccionario_datos.md` (sustituyendo las cadenas crudas `latitud`/`longitud` por las coordenadas numéricas reparadas `lat_num`/`lon_num`, descartando columnas temporales como `ID_temp` y asignando tipos óptimos `string`, `datetime64[ns]`, `Int64`, `float64` y `category`) y produce seis artefactos verificables:
+Al concluir la **Fase 5**, el pipeline consolida las **21 variables limpias** definidas en `docs/diccionario_datos.md` (sustituyendo las cadenas crudas `latitud`/`longitud` por las coordenadas numéricas reparadas `lat_num`/`lon_num`, descartando `ID_temp` y aplicando tipos óptimos `string`, `datetime64[ns]`, `Int64`, `float64` y `category`) y produce **8 artefactos verificables** (6 continentales + 2 de trazabilidad insular separada):
 
 | Archivo Generado | Ruta | Propósito Técnico |
 |---|---|---|
-| **CSV Etiquetado** | `data/processed/homi_Final_Continental_Etiquetado.csv` | Tabla plana en codificación `UTF-8` (`index=False`) para interoperabilidad universal (Excel, R, SPSS, Stata). |
-| **Parquet Optimizado** | `data/processed/homi_final.parquet` | Almacenamiento columnar binario (`pyarrow` + compresión `snappy`) que conserva intactos los tipos de datos (`datetime64`, `category`, `Int64`) para lectura inmediata en la Fase 6. |
-| **GeoPackage Espacial** | `data/processed/homi_final.gpkg` | Contenedor vectorial estándar OGC en `EPSG:4326` (WGS84) listo para QGIS o ArcGIS. Reemplaza al formato legado `.shp`, evitando el límite de 10 caracteres en nombres de columna y la dispersión en múltiples archivos. |
-| **Auditoría JSON** | `reports/auditoria_pipeline.json` | Registro estructurado con conteos del ciclo de vida completo (`47,739` brutos → `38,566` continentales → `38,565` finales), tasas de rescate y verificación de cuadre contable. |
-| **Resumen Ejecutivo MD** | `reports/auditoria_pipeline.md` | Ficha resumen en formato Markdown lista para incorporar directamente en el documento de tesis. |
-| **Mapa Diagnóstico** | `reports/figuras/mapa_diagnostico_continental.png` | Figura cartográfica renderizada en modo desatendido (`Agg`) a `300 DPI`: cantones en gris neutro (`#E0E0E0`), bordes provinciales disueltos y eventos puntuales con micro-jitter controlado. |
+| **CSV Etiquetado** | `data/processed/homi_Final_Continental_Etiquetado.csv` | Tabla plana `UTF-8` (`index=False`, `38,565` filas × `21` columnas) para Excel, R, SPSS o Stata. |
+| **Parquet Optimizado** | `data/processed/homi_final.parquet` | Almacenamiento columnar binario (`pyarrow` + `snappy`) con tipos preservados; insumo directo de Fase 6A. |
+| **GeoPackage Espacial** | `data/processed/homi_final.gpkg` | Contenedor vectorial OGC en `EPSG:4326` (WGS84) listo para QGIS o ArcGIS. |
+| **Auditoría JSON** | `reports/auditoria_pipeline.json` | Registro estructurado del ciclo de vida completo (`47,739` brutos → `38,566` continentales → `38,565` finales) y cuadre contable 100%. |
+| **Resumen Ejecutivo MD** | `reports/auditoria_pipeline.md` | Ficha ejecutiva en Markdown lista para anexar al documento de tesis. |
+| **Mapa Diagnóstico Continental** | `reports/figuras/mapa_diagnostico_continental.png` | Figura cartográfica desatendida (`Agg`) a `300 DPI` con cantones, bordes provinciales disueltos y eventos puntuales. |
+| **Referencia Insular (Parquet)** | `data/processed/homi_galapagos_referencia.parquet` | Trazabilidad espacial separada de los `2` registros de Galápagos (no contaminan `homi_final.parquet`). |
+| **Mapa Diagnóstico Galápagos** | `reports/figuras/mapa_diagnostico_galapagos.png` | Figura cartográfica dedicada del archipiélago (`ISABELA`, `SAN CRISTOBAL`, `SANTA CRUZ`) a `300 DPI`. |
+
+---
+
+## Fase 6A: Unidades Espaciales, Población, Tasas y Series Exógenas
+
+La **Fase 6A** (`src/eda_espaciotemporal/`) construye la capa territorial métrica, las tasas de homicidios por cada 100,000 habitantes y los paneles mensuales de covariables macroeconómicas y laborales, validando todas las reglas de integridad en RAM antes de escribir archivos de forma atómica.
+
+### Arquitectura de 3 etapas y orquestación en proceso
+
+1. **Etapa 1 (opcional) — `auditar_exogenas.py`:** inspección de solo lectura (sonda ZIP/OOXML + streaming `openpyxl`) de `data/raw/variables_adicionales/` y generación de `reports/eda/auditoria_exogenas_raw.md`. En el orquestador aplica *fail-fast* selectivo (aborta si falla el catálogo INEC o alguno de los 3 Excel de Fase 6A; emite `[WARN]` no bloqueante si falla un archivo ajeno).
+2. **Etapa 2 — `unidades_espaciales.py`:** cruza `Tabulado_cantonal_2010-2035_rev2024.xlsx`, `nxcantones.shp` y `data/processed/homi_final.parquet`; aplica las 6 homologaciones biyectivas de cantones del Excel, el puente La Concordia (`0808 -> 2302`), la disolución geométrica de las 3 ex-ZND (`9001`, `9003`, `9004`) y verifica 10 invariantes (incluyendo conservación exacta de `38,565` homicidios y cierre aditivo mensual vs. anual `<= 1e-9`).
+3. **Etapa 3 — `series_exogenas.py`:** lee en streaming el IPC del BCE (`Cuadro`, base `JULIO 2025-JUNIO 2026=100`, con rezago desde `2009-01` para variaciones `2010-01`) y las 8 hojas requeridas del REESS INEC (`1_1_5`, `2_0_3`, `2_4_3`, `4_2_3`, `5_1_3`, `1_1_8`, `2_1_4`, `2_2_4`), construyendo paneles separados nacional (`180 × 30`) y provincial (`4,140 × 16`) para evitar pseudorreplicación.
+4. **Orquestador — `ejecutar_fase6a.py`:** ejecuta las etapas en proceso con revisión *pre-flight*, propagación en cascada desde `--raw-exogenas-dir` y `--reports-dir`, *fail-fast* y liberación de RAM (`gc.collect()`) entre etapas.
+
+### Insumos crudos requeridos (`data/raw/variables_adicionales/`)
+
+| Fuente | Archivo Excel | Uso en Fase 6A |
+|---|---|---|
+| **INEC — Población cantonal** | `Tabulado_cantonal_2010-2035_rev2024.xlsx` | Denominadores poblacionales `2010–2035` (`221` cantones × `26` años). |
+| **BCE — Inflación (IPC)** | `BCEData-4.2.1-202611302213.xlsx` | IPC general y de alimentos (`2009-01` a `2024-12`), variaciones y deflactor salarial. |
+| **INEC — Empleo y Salarios (REESS)** | `Indicadores Laborales_Empleo_05_2026.xlsx` | Empleo registrado nacional/provincial, empleo juvenil (`18–29`), salarios y masa salarial. |
+
+### Entregables generados en Fase 6A
+
+| Artefacto | Ruta | Dimensiones / Esquema | Propósito Técnico |
+|---|---|---|---|
+| **Población cantonal** | `data/processed/fase6a/poblacion_cantonal_2010_2035.parquet` | `5,746` filas × `11` cols | Serie oficial `221` cantones × `26` años (`estimacion` `2010–2022`, `proyeccion` `2023–2035`). |
+| **Tasas anuales cantonales** | `data/processed/fase6a/tasas_homicidios_cantonal_anual.parquet` | `3,270` filas × `13` cols | Panel continental balanceado `218` cantones × `15` años (`2010–2024`), llave `['dpa_canton', 'anio']`. |
+| **Tasas mensuales cantonales** | `data/processed/fase6a/tasas_homicidios_cantonal_mensual.parquet` | `39,240` filas × `15` cols | Panel continental balanceado `218` cantones × `180` meses, tasa mensual no anualizada por 100k. |
+| **Mapa cantonal continental** | `data/processed/fase6a/unidades_cantonales_continental.gpkg` | `218` polígonos × `3` cols | Capa `unidades_cantonales_continental` en `EPSG:32717` (ex-ZND disueltas, `100%` válidas). |
+| **Panel nacional mensual** | `data/processed/fase6a/panel_nacional_mensual.parquet` | `180` filas × `30` cols | Homicidios, tasas, IPC general/alimentos, empleo sectorial/juvenil y salarios nominales/reales. |
+| **Panel provincial mensual** | `data/processed/fase6a/panel_provincial_mensual.parquet` | `4,140` filas × `16` cols | `23` provincias continentales × `180` meses (homicidios, población, tasa y empleo privado/público). |
+| **Reporte auditoría crudos** | `reports/eda/auditoria_exogenas_raw.md` | Markdown | Inventario estructural de libros `.xlsx` (se genera al activar `--incluir-auditoria` o `auditar_exogenas`). |
+| **Reporte población y tasas** | `reports/eda/verificacion_poblacion_tasas.md` | Markdown determinista | Matriz `PASS/FAIL` de 10 invariantes, homologaciones, puente La Concordia y controles anuales. |
+| **Reporte series exógenas** | `reports/eda/verificacion_series_exogenas.md` | Markdown determinista | Matriz `PASS/FAIL` de conciliaciones BCE/REESS, residuos provinciales y quiebre SSC 2010. |
+
+### Tabla Completa de Banderas CLI (Orquestador Raíz y Fase 6A)
+
+| Módulo / Comando | Bandera CLI | Tipo / Valores | Valor por defecto | Descripción |
+|---|---|---|---|---|
+| **`python main.py`** | *(sin argumentos)* | Interactivo | Menú `[0-5]` | Abre el menú interactivo para ejecutar TODO, Fases 1–5, Fase 6A o un módulo individual. |
+| `main.py` | `--todo` | Flag booleano | `False` | Ejecuta el pipeline completo desde 0 (Fases 1–5 + Fase 6A). Mutuamente excluyente con `--fase` y `--modulo-fase6a`. |
+| `main.py` | `--fase` | `{1-5, 6a}` | `None` | Ejecuta únicamente Fases 1–5 (`1-5`) o únicamente Fase 6A (`6a`). |
+| `main.py` | `--modulo-fase6a` | `{auditar_exogenas, unidades_espaciales, series_exogenas}` | `None` | Ejecuta en proceso un módulo individual de Fase 6A con sus rutas por defecto. |
+| `main.py` | `--incluir-auditoria` | Flag booleano | `False` | Incluye Etapa 1 (`auditar_exogenas`) antes de Fase 6A (solo válido con `--todo` o `--fase 6a`). |
+| **`python -m src.eda_espaciotemporal.ejecutar_fase6a`** | `--incluir-auditoria` | Flag booleano | `False` | Activa Etapa 1 (`auditar_exogenas`) vía API pública antes de `unidades_espaciales` y `series_exogenas`. |
+| `ejecutar_fase6a` | `--raw-exogenas-dir` | `Path` | `data/raw/variables_adicionales` | Carpeta base desde la cual se deducen en cascada los 3 libros Excel de Fase 6A. |
+| `ejecutar_fase6a` | `--excel-poblacion-path` | `Path` | Derivado de `--raw-exogenas-dir` | Sobrescribe la ruta al Excel de población cantonal INEC (`Tabulado_cantonal_2010-2035_rev2024.xlsx`). |
+| `ejecutar_fase6a` | `--excel-ipc-path` | `Path` | Derivado de `--raw-exogenas-dir` | Sobrescribe la ruta al Excel del IPC del BCE (`BCEData-4.2.1-202611302213.xlsx`). |
+| `ejecutar_fase6a` | `--excel-reess-path` | `Path` | Derivado de `--raw-exogenas-dir` | Sobrescribe la ruta al Excel REESS del INEC (`Indicadores Laborales_Empleo_05_2026.xlsx`). |
+| `ejecutar_fase6a` | `--homi-path` | `Path` | `data/processed/homi_final.parquet` | Ruta al Parquet consolidado de homicidios continentales (salida de Fase 5). |
+| `ejecutar_fase6a` | `--shp-path` | `Path` | `data/raw/cartografia/nxcantones.shp` | Ruta al shapefile cantonal oficial INEC. |
+| `ejecutar_fase6a` | `--output-dir` | `Path` | `data/processed/fase6a` | Directorio de salida para los 6 artefactos de datos de Fase 6A (encadena Etapa 2 → Etapa 3). |
+| `ejecutar_fase6a` | `--reports-dir` | `Path` | `reports/eda` | Directorio de salida donde se escriben los reportes Markdown de Fase 6A. |
+| **`python -m src.eda_espaciotemporal.auditar_exogenas`** | `--input-dir` | `Path` | `data/raw/variables_adicionales` | Carpeta con archivos Excel a inspeccionar en modo solo lectura. |
+| `auditar_exogenas` | `--output` | `Path` | `reports/eda/auditoria_exogenas_raw.md` | Ruta del archivo Markdown de auditoría generado. |
+| `auditar_exogenas` | `--glob` | `str` | `None` | Patrón `fnmatch` opcional sobre nombre o ruta relativa POSIX (ej. `'*Empleo*.xlsx'`). |
+| **`python -m src.eda_espaciotemporal.unidades_espaciales`** | `--excel-path` | `Path` | `data/raw/variables_adicionales/Tabulado_cantonal_2010-2035_rev2024.xlsx` | Ruta al Excel oficial INEC de población cantonal `2010–2035`. |
+| `unidades_espaciales` | `--homi-path` | `Path` | `data/processed/homi_final.parquet` | Ruta al Parquet de homicidios continentales de Fase 5. |
+| `unidades_espaciales` | `--shp-path` | `Path` | `data/raw/cartografia/nxcantones.shp` | Ruta al shapefile cantonal oficial INEC (`nxcantones.shp`). |
+| `unidades_espaciales` | `--output-dir` | `Path` | `data/processed/fase6a` | Directorio de salida para los 3 Parquet y el GeoPackage continental. |
+| `unidades_espaciales` | `--report-path` | `Path` | `reports/eda/verificacion_poblacion_tasas.md` | Ruta del reporte Markdown determinista de verificación. |
+| **`python -m src.eda_espaciotemporal.series_exogenas`** | `--excel-ipc-path` | `Path` | `data/raw/variables_adicionales/BCEData-4.2.1-202611302213.xlsx` | Ruta al Excel del BCE con el IPC mensual (hoja `Cuadro`). |
+| `series_exogenas` | `--excel-reess-path` | `Path` | `data/raw/variables_adicionales/Indicadores Laborales_Empleo_05_2026.xlsx` | Ruta al Excel REESS del INEC (indicadores laborales y salariales). |
+| `series_exogenas` | `--poblacion-path` | `Path` | `data/processed/fase6a/poblacion_cantonal_2010_2035.parquet` | Ruta al Parquet de población cantonal generado por `unidades_espaciales`. |
+| `series_exogenas` | `--tasas-mensual-path` | `Path` | `data/processed/fase6a/tasas_homicidios_cantonal_mensual.parquet` | Ruta al Parquet de tasas mensuales cantonales generado por `unidades_espaciales`. |
+| `series_exogenas` | `--output-dir` | `Path` | `data/processed/fase6a` | Directorio de salida para `panel_nacional_mensual.parquet` y `panel_provincial_mensual.parquet`. |
+| `series_exogenas` | `--report-path` | `Path` | `reports/eda/verificacion_series_exogenas.md` | Ruta del reporte Markdown determinista de verificación de exógenas. |
+
+### Ejemplos avanzados en PowerShell para Fase 6A
+
+```powershell
+# Corrida aislada en carpetas temporales sin sobrescribir data/processed/fase6a ni reports/eda
+.\.venv\Scripts\python.exe -m src.eda_espaciotemporal.ejecutar_fase6a `
+    --incluir-auditoria `
+    --output-dir tmp_out_fase6a `
+    --reports-dir tmp_reports_fase6a
+
+# Auditar únicamente el archivo de empleo REESS
+.\.venv\Scripts\python.exe -m src.eda_espaciotemporal.auditar_exogenas --glob "*Empleo*.xlsx"
+
+# Consultar ayuda detallada de cualquier módulo
+.\.venv\Scripts\python.exe -m src.eda_espaciotemporal.ejecutar_fase6a --help
+.\.venv\Scripts\python.exe -m src.eda_espaciotemporal.unidades_espaciales --help
+.\.venv\Scripts\python.exe -m src.eda_espaciotemporal.series_exogenas --help
+```
 
 ---
 

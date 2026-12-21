@@ -51,48 +51,54 @@ from shapely.geometry.base import BaseGeometry  # `shapely` dibuja y opera forma
 from shapely.ops import unary_union  # `unary_union` (unión unaria): pega varios polígonos separados en una sola figura limpia (como fundir piezas de plastilina).
 from shapely.validation import make_valid  # `make_valid` (hacer válido): repara automáticamente polígonos rotos (por ejemplo bordes que se cruzan formando un moño/"bowtie").
 
-# ── Importaciones propias de nuestro proyecto (SOLO LECTURA de Fases 1 a 5) ──
+# ── Importaciones propias de nuestro proyecto (configuración centralizada) ──
 # Traemos rutas y diccionarios ya probados de `src/ingesta/config.py` para no duplicarlos
 # ni inventar nombres distintos. Nunca modificamos nada de Fases 1-5 desde aquí.
 from src.ingesta.config import (
+    ANIO_FIN_POBLACION_INEC,  # Último año del tabulado INEC (`2035`).
+    ANIO_FIN_VENTANA_PLAN_FASE6A,  # Corte original del Plan de Tesis (`2023`).
+    ANIO_INICIO_ESTUDIO,  # Primer año del análisis (`2010`).
     ANIO_MAXIMO,  # Último año de nuestra base limpia de homicidios (actualmente `2024`).
+    ARCHIVO_EXCEL_POBLACION_FASE6A,  # Ruta al Excel de población cantonal INEC (`2010-2035`).
     ARCHIVO_SHAPEFILE_CANTONES,  # Ruta al shapefile oficial del INEC `data/raw/cartografia/nxcantones.shp`.
+    CAPA_GPKG_CONTINENTAL_FASE6A,  # Nombre de la capa interna del GeoPackage continental.
+    CRS_METRICO_FASE6A,  # Código EPSG métrico WGS84 / UTM Zona 17 Sur (`32717`).
     MAPEO_CARACTERES_CORRUPTOS_SHP,  # Diccionario `{"Ð": "N", "ð": "n"}` que arregla las Ñ dañadas del shapefile (ej. `RUMIÐAHUI` -> `RUMINAHUI`).
     MAPEO_ZONAS_NO_DELIMITADAS_SHP,  # Diccionario legal que dice a qué cantón pertenece cada ex-ZND (`LAS GOLONDRINAS`, `MANGA DEL CURA`, `EL PIEDRERO`).
-    PROCESSED_DIR,  # Carpeta `data/processed/` donde viven las tablas listas para analizar.
+    NOMBRE_GPKG_CONTINENTAL_FASE6A,  # Nombre de `unidades_cantonales_continental.gpkg`.
+    NOMBRE_POBLACION_FASE6A,  # Nombre de `poblacion_cantonal_2010_2035.parquet`.
+    NOMBRE_TASAS_ANUAL_FASE6A,  # Nombre de `tasas_homicidios_cantonal_anual.parquet`.
+    NOMBRE_TASAS_MENSUAL_FASE6A,  # Nombre de `tasas_homicidios_cantonal_mensual.parquet`.
+    PROCESSED_FASE6A_DIR,  # Carpeta `data/processed/fase6a/` donde se guardan los artefactos de Fase 6A.
     PROJECT_ROOT,  # Carpeta raíz del proyecto (`tesis-homicidios-2026/`), útil para no mostrar rutas personales como `C:\Users\...`.
     PROVINCIA_INSULAR,  # Texto constante `"GALAPAGOS"`, usado para separar el territorio insular del continental.
-    RAW_DIR,  # Carpeta `data/raw/` con los archivos crudos originales (nunca se modifican).
-    REPORTS_DIR,  # Carpeta `reports/` donde se guardan reportes Markdown y figuras.
     SALIDA_PARQUET_FINAL,  # Ruta al archivo `data/processed/homi_final.parquet` (38,565 homicidios continentales).
+    SALIDA_REPORTE_POBLACION_TASAS,  # Ruta `reports/eda/verificacion_poblacion_tasas.md`.
 )
 from src.utils.texto import normalizar_texto  # Función de Fase 2: quita tildes, pasa `Ñ` -> `N` y convierte texto a MAYÚSCULAS limpias.
 
 # -------------------------------------------------------------------------
 # CONSTANTES DE CONFIGURACIÓN (en MAYÚSCULAS por convención: valores fijos del módulo)
 # -------------------------------------------------------------------------
-# Rutas por defecto (DEFAULT = "valor por omisión", usado si el usuario no pasa otro por consola).
-# El operador `/` entre un `Path` y un texto une carpetas de forma inteligente (no divide números).
-DEFAULT_EXCEL_PATH = (
-    RAW_DIR / "variables_adicionales" / "Tabulado_cantonal_2010-2035_rev2024.xlsx"
-)
+# Rutas por defecto (DEFAULT = "valor por omisión", centralizadas en `src/ingesta/config.py`).
+DEFAULT_EXCEL_PATH = ARCHIVO_EXCEL_POBLACION_FASE6A
 DEFAULT_HOMI_PATH = SALIDA_PARQUET_FINAL  # `data/processed/homi_final.parquet`
 DEFAULT_SHP_PATH = ARCHIVO_SHAPEFILE_CANTONES  # `data/raw/cartografia/nxcantones.shp`
-DEFAULT_OUTPUT_DIR = PROCESSED_DIR / "fase6a"  # Carpeta donde se guardarán los 4 artefactos de Fase 6A.
-DEFAULT_REPORT_PATH = REPORTS_DIR / "eda" / "verificacion_poblacion_tasas.md"  # Reporte Markdown de verificación.
+DEFAULT_OUTPUT_DIR = PROCESSED_FASE6A_DIR  # Carpeta donde se guardarán los 4 artefactos de Fase 6A.
+DEFAULT_REPORT_PATH = SALIDA_REPORTE_POBLACION_TASAS  # Reporte Markdown de verificación.
 
 # Nombres exactos de los 4 archivos que crearemos dentro de `DEFAULT_OUTPUT_DIR`:
-ARCHIVO_POBLACION = "poblacion_cantonal_2010_2035.parquet"
-ARCHIVO_TASAS_ANUAL = "tasas_homicidios_cantonal_anual.parquet"
-ARCHIVO_TASAS_MENSUAL = "tasas_homicidios_cantonal_mensual.parquet"
-ARCHIVO_GPKG_CONTINENTAL = "unidades_cantonales_continental.gpkg"  # `.gpkg` = GeoPackage (mapa moderno en un solo archivo SQLite).
-CAPA_GPKG_CONTINENTAL = "unidades_cantonales_continental"  # Nombre interno de la capa ("layer") dentro del archivo `.gpkg` (como el nombre de una pestaña en Excel).
+ARCHIVO_POBLACION = NOMBRE_POBLACION_FASE6A
+ARCHIVO_TASAS_ANUAL = NOMBRE_TASAS_ANUAL_FASE6A
+ARCHIVO_TASAS_MENSUAL = NOMBRE_TASAS_MENSUAL_FASE6A
+ARCHIVO_GPKG_CONTINENTAL = NOMBRE_GPKG_CONTINENTAL_FASE6A  # `.gpkg` = GeoPackage (mapa moderno en un solo archivo SQLite).
+CAPA_GPKG_CONTINENTAL = CAPA_GPKG_CONTINENTAL_FASE6A  # Nombre interno de la capa ("layer") dentro del archivo `.gpkg` (como el nombre de una pestaña en Excel).
 
 # Fronteras temporales del estudio (años):
-ANIO_INICIO_POBLACION = 2010  # Primer año del tabulado INEC y de la base de homicidios.
-ANIO_FIN_POBLACION = 2035  # Último año proyectado en el Excel del INEC (2010..2035 = 26 años).
+ANIO_INICIO_POBLACION = ANIO_INICIO_ESTUDIO  # Primer año del tabulado INEC y de la base de homicidios.
+ANIO_FIN_POBLACION = ANIO_FIN_POBLACION_INEC  # Último año proyectado en el Excel del INEC (2010..2035 = 26 años).
 ANIO_FIN_ESTIMACION = 2022  # Hasta 2022 el INEC llama a la población `"estimacion"`; desde 2023 en adelante la llama `"proyeccion"`.
-ANIO_FIN_VENTANA_PLAN = 2023  # Corte original del Plan de Tesis (`2010–2023`); el año `2024` se etiqueta como `"extension_2024"`.
+ANIO_FIN_VENTANA_PLAN = ANIO_FIN_VENTANA_PLAN_FASE6A  # Corte original del Plan de Tesis (`2010–2023`); el año `2024` se etiqueta como `"extension_2024"`.
 ANIO_FIN_TASAS = ANIO_MAXIMO  # Viene de `config.py` (`2024`): último año para calcular tasas de homicidios (`2010..2024` = 15 años).
 
 # Códigos DPA (División Político-Administrativa oficial del INEC) y sistema de coordenadas:
@@ -101,7 +107,7 @@ DPA_PROVIN_ZND = "90"  # Código histórico usado en el shapefile 2012 para las 
 # `EPSG:32717` = Sistema de Referencia de Coordenadas (CRS) WGS84 / UTM Zona 17 Sur.
 # A diferencia de `EPSG:4326` (grados de latitud/longitud), `32717` mide distancias y áreas
 # en METROS reales sobre Ecuador continental, indispensable para mapas y estadística espacial exacta.
-EPSG_SALIDA = 32717
+EPSG_SALIDA = CRS_METRICO_FASE6A
 
 # Conteos oficiales de Ecuador (invariantes = "números sagrados" que SIEMPRE deben cuadrar):
 NUM_PROVINCIAS_ESPERADAS = 24  # 23 provincias continentales + 1 insular (Galápagos).

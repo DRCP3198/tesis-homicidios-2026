@@ -55,22 +55,21 @@ from openpyxl.chartsheet import Chartsheet  # Sirve para identificar si una pest
 from openpyxl.utils import get_column_letter  # Convierte número de columna a letra de Excel (`1 → 'A'`, `12 → 'L'`).
 from openpyxl.utils.exceptions import InvalidFileException  # Error específico cuando un `.xlsx` está dañado o mal formado.
 
-# ── Módulos propios de este proyecto (Fases 1–5) ──
+# ── Módulos propios de este proyecto (configuración centralizada) ──
 from src.ingesta.config import (
-    ANIO_MAXIMO,                    # Año tope del análisis continental (`2024`).
-    ARCHIVO_SHAPEFILE_CANTONES,     # Ruta a `data/raw/cartografia/nxcantones.shp`.
-    MAPEO_CARACTERES_CORRUPTOS_SHP, # Diccionario `{'Ð': 'N', 'ð': 'n'}` para reparar `RUMIÐAHUI` / `LOGROÐO`.
-    PROJECT_ROOT,                   # Carpeta raíz del proyecto en disco.
-    PROVINCIA_INSULAR,              # Constante `"GALAPAGOS"`.
-    RAW_DIR,                        # Carpeta `data/raw/` (datos originales de solo lectura).
-    REPORTS_DIR,                    # Carpeta `reports/` donde se guardan informes y figuras.
+    ANIO_MAXIMO,                        # Año tope del análisis continental (`2024`).
+    ARCHIVO_SHAPEFILE_CANTONES,         # Ruta a `data/raw/cartografia/nxcantones.shp`.
+    MAPEO_CARACTERES_CORRUPTOS_SHP,     # Diccionario `{'Ð': 'N', 'ð': 'n'}` para reparar `RUMIÐAHUI` / `LOGROÐO`.
+    PROJECT_ROOT,                       # Carpeta raíz del proyecto en disco.
+    PROVINCIA_INSULAR,                  # Constante `"GALAPAGOS"`.
+    RAW_EXOGENAS_DIR,                   # Carpeta `data/raw/variables_adicionales/` (solo lectura).
+    SALIDA_REPORTE_AUDITORIA_EXOGENAS,  # Ruta `reports/eda/auditoria_exogenas_raw.md`.
 )
 from src.utils.texto import normalizar_texto  # Limpia espacios, pasa a MAYÚSCULAS y quita tildes.
 
-# ── Rutas locales por defecto (trasladar a src/ingesta/config.py en Fase 6) ──
-# El operador `/` entre un `Path` y un texto une carpetas de forma segura en Windows y Linux.
-DEFAULT_INPUT_DIR: Path = RAW_DIR / "variables_adicionales"
-DEFAULT_OUTPUT_MD: Path = REPORTS_DIR / "eda" / "auditoria_exogenas_raw.md" #Guardo lo que encontré
+# ── Rutas por defecto (centralizadas en src/ingesta/config.py) ──
+DEFAULT_INPUT_DIR: Path = RAW_EXOGENAS_DIR
+DEFAULT_OUTPUT_MD: Path = SALIDA_REPORTE_AUDITORIA_EXOGENAS  # Guardo lo que encontré
 
 # ── Umbrales y límites de escaneo ──
 # Protegen la memoria RAM en laptops de 8 GB si algún Excel viene gigante o con millones de filas vacías.

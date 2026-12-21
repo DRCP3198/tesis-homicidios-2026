@@ -1,31 +1,58 @@
+"""Suite de pruebas unitarias e integracion para `src/eda_espaciotemporal/series_exogenas.py`.
+
+¿Qué es este archivo explicado para principiantes?
+-------------------------------------------------
+Este archivo es el "banco de pruebas de calidad" de `series_exogenas.py`. Aquí verificamos
+dos cosas fundamentales usando `pytest` (el ejecutor automático de pruebas de Python):
+  1. **Pruebas unitarias con datos sintéticos (`test_01` a `test_16`)**:
+     Primero fabricamos en pocos milisegundos versiones en miniatura pero 100% válidas de
+     los 4 insumos (el Excel del BCE, el Excel de 8 hojas del REESS y los 2 Parquets de
+     Etapa 2). Luego comprobamos que:
+       - Con insumos sanos, produce exactamente `(180, 30)` y `(4_140, 16)` con tipos y
+         escalas exactas (`test_01`).
+       - Si "saboteamos" quirúrgicamente UN solo dato (ej. una coma mal puesta, falta un
+         mes de 2009, cambia el año base del IPC, descuadra una suma del REESS por 1 persona,
+         falta una provincia o se bloquea un archivo con `PermissionError`), el programa
+         detecta el defecto, lanza el error correcto y NO daña archivos previos (`test_02`..`test_16`).
+  2. **Prueba de integración sobre los archivos REALES (`test_integracion_insumos_reales_y_determinismo`)**:
+     Ejecuta el pipeline real DOS veces seguidas sobre los datos verdaderos del repositorio
+     (redirigiendo la salida a una carpeta temporal) y comprueba que los `38,565` homicidios
+     cuadran, la serie juvenil 2010 sin SSC es estable y el reporte `.md` genera EXACTAMENTE
+     la misma huella digital `SHA-256` en ambas corridas (determinismo byte a byte).
+
+Seguridad garantizada:
+TODAS las escrituras ocurren exclusivamente dentro de `tmp_path` / `tmp_path_factory`
+(carpetas temporales desechables), sin modificar jamás `data/processed/fase6a/` ni `reports/eda/`.
 """
-Suite de pruebas unitarias e integracion para `src/eda_espaciotemporal/series_exogenas.py`.
 
-Todas las escrituras ocurren exclusivamente en `tmp_path`, sin modificar
-`data/processed/fase6a/` ni `reports/eda/`.
-"""
+# -------------------------------------------------------------------------
+# IMPORTACIONES
+# -------------------------------------------------------------------------
+from __future__ import annotations  # Permite anotaciones de tipos modernas (`Path | None`, `list[str]`).
 
-from __future__ import annotations
+import hashlib  # Genera huellas digitales criptográficas (`sha256`) para comprobar igualdad exacta byte a byte de archivos.
+from pathlib import Path  # Manejo seguro de rutas en Windows y Linux.
+from typing import Callable  # Pista de tipo para funciones pasadas como argumento (ej. `mutador` que sabotea un Excel).
 
-import hashlib
-from pathlib import Path
-from typing import Callable
+import openpyxl  # Para fabricar archivos `.xlsx` sintéticos reales en `tmp_path`.
+import pandas as pd  # Para construir Parquets sintéticos y comparar tablas con `pd.testing.assert_frame_equal`.
+import pytest  # Motor de pruebas (`fixture`, `raises`, `mark.parametrize`, `MonkeyPatch`, `CaptureFixture`, `TempPathFactory`, `skip`).
 
-import openpyxl
-import pandas as pd
-import pytest
-
-from src.eda_espaciotemporal import series_exogenas as se
+from src.eda_espaciotemporal import series_exogenas as se  # Módulo bajo prueba (alias `se`).
 from src.eda_espaciotemporal.unidades_espaciales import (
-    ANIO_FIN_ESTIMACION,
-    ANIO_FIN_POBLACION,
-    ANIO_FIN_VENTANA_PLAN,
-    ANIO_INICIO_POBLACION,
-    ARCHIVO_POBLACION,
-    ARCHIVO_TASAS_MENSUAL,
-    DPA_PROVIN_GALAPAGOS,
+    ANIO_FIN_ESTIMACION,  # `2022` (corte estimación vs proyección).
+    ANIO_FIN_POBLACION,  # `2035` (último año de población cantonal).
+    ANIO_FIN_VENTANA_PLAN,  # `2023` (corte Plan de Tesis vs extensión 2024).
+    ANIO_INICIO_POBLACION,  # `2010` (primer año del estudio).
+    ARCHIVO_POBLACION,  # `"poblacion_cantonal_2010_2035.parquet"`.
+    ARCHIVO_TASAS_MENSUAL,  # `"tasas_homicidios_cantonal_mensual.parquet"`.
+    DPA_PROVIN_GALAPAGOS,  # `"20"`.
 )
 
+# -------------------------------------------------------------------------
+# CONSTANTES DE CATÁLOGO SINTÉTICO (las 24 provincias reales y etiquetas de meses)
+# -------------------------------------------------------------------------
+# Tupla con `(codigo_dpa, nombre_normalizado, etiqueta_con_tildes)` de las 24 provincias de Ecuador.
 PROVINCIAS_CANONICAS_24: tuple[tuple[str, str, str], ...] = (
     ("01", "AZUAY", "Azuay"),
     ("02", "BOLIVAR", "Bolívar"),
@@ -53,6 +80,7 @@ PROVINCIAS_CANONICAS_24: tuple[tuple[str, str, str], ...] = (
     ("24", "SANTA ELENA", "Santa Elena"),
 )
 
+# Formatos exactos de nombres de mes usados en el Excel del BCE (`"Ene 2010"`) y en el REESS (`"ene.-10"`).
 MESES_BCE: tuple[str, ...] = (
     "Ene",
     "Feb",
@@ -84,7 +112,11 @@ MESES_REESS: tuple[str, ...] = (
 )
 
 
+# -------------------------------------------------------------------------
+# FÁBRICAS DE INSUMOS SINTÉTICOS (generan Excels y Parquets de prueba livianos)
+# -------------------------------------------------------------------------
 def _fmt_coma(valor: float) -> str:
+    """Formatea un decimal con 10 decimales y coma en lugar de punto (`98.5` -> `'98,5000000000'`), imitando al BCE."""
     return f"{valor:.10f}".replace(".", ",")
 
 
@@ -97,7 +129,19 @@ def crear_excel_bce_sintetico(
     perturbar_var_mensual: tuple[str, float] | None = None,
     celda_corrupta_indice: tuple[str, object] | None = None,
 ) -> Path:
-    """Genera un libro BCE `Cuadro` sintético ligero con bloques desplazados y coma decimal."""
+    """Genera un libro BCE `Cuadro` sintético ligero con bloques desplazados y coma decimal.
+
+    Imita fielmente las peculiaridades del archivo real del Banco Central:
+      - Bloque `UNIDAD: INDICE` (Ene 2006..Dic 2024) con meses de inflación positiva y
+        meses de deflación negativa válida (cada julio baja ligeramente el índice).
+      - Bloque `UNIDAD: PORCENTAJE` desplazado 11 columnas (empieza en Feb 2005 en vez de
+        Ene 2006, exactamente como el archivo real del BCE) con sub-bloques de variación
+        mensual, anual y acumulada (la cual el lector debe ignorar).
+    Además trae 5 "perillas de sabotaje" opcionales (`base_texto`, `omitir_periodo_indice`,
+    `desalinear_var_mensual`, `perturbar_var_mensual`, `celda_corrupta_indice`) para que
+    los tests `test_02`..`test_05` puedan inyectar un fallo específico y verificar que el
+    validador lo atrapa. (También se reutiliza en `test_ejecutar_fase6a.py`.)
+    """
     ruta.parent.mkdir(parents=True, exist_ok=True)
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -210,10 +254,19 @@ def crear_excel_reess_sintetico(
     omitir_hoja: str | None = None,
     mutador: Callable[[openpyxl.Workbook], None] | None = None,
 ) -> Path:
-    """Genera un libro REESS sintético de 8 hojas con nombres canónicos de 24 provincias."""
+    """Genera un libro REESS sintético de 8 hojas con nombres canónicos de 24 provincias.
+
+    Construye desde cero un archivo Excel contablemente perfecto donde TODAS las identidades
+    cuadran al milímetro (`1_1_5`, `2_0_3`, `2_4_3`, `4_2_3`, `5_1_3`, `1_1_8`, `2_1_4`, `2_2_4`),
+    incluyendo 2009 y 2025 fuera de ventana, celdas vacías en ZND (`90`) desde 2023 y el salto
+    del Seguro Social Campesino en junio 2010.
+    El parámetro `mutador` permite pasar una pequeña función "saboteadora" que modifica el
+    `Workbook` justo antes de guardarlo (ej. sumar `+5` a una celda para probar que `series_exogenas.py`
+    detecta el descuadre contable).
+    """
     ruta.parent.mkdir(parents=True, exist_ok=True)
     wb = openpyxl.Workbook()
-    wb.remove(wb.active)
+    wb.remove(wb.active)  # Borramos la pestaña vacía por defecto `"Sheet"` que crea `openpyxl`.
 
     # Incluye 2009 y 2025 fuera de ventana para verificar acotamiento estricto 2010-2024
     periodos_all = [
@@ -305,6 +358,7 @@ def crear_excel_reess_sintetico(
         nombre: str,
         filas: list[tuple[str, list[object] | None]],
     ) -> None:
+        """Helper interno: crea una pestaña nacional con encabezados en fila 6 y pie `Fuente:`/`Notas:`."""
         if omitir_hoja == nombre:
             return
         ws = wb.create_sheet(title=nombre)
@@ -409,6 +463,7 @@ def crear_excel_reess_sintetico(
     )
 
     def _escribir_hoja_provincial(nombre: str, modo: str) -> None:
+        """Helper interno: crea una pestaña provincial (`1_1_8`, `2_1_4` o `2_2_4`) con celdas combinadas `B:C` en residuos."""
         if omitir_hoja == nombre:
             return
         ws = wb.create_sheet(title=nombre)
@@ -442,6 +497,7 @@ def crear_excel_reess_sintetico(
 
         # Filas residuales y totales: col B solamente (col C = None bajo merge B:C)
         def _add_merged_row(label: str, vals: list[object] | None) -> None:
+            # `nonlocal row_cur` permite avanzar el contador `row_cur` de la función externa `_escribir_hoja_provincial`.
             nonlocal row_cur
             ws.cell(row=row_cur, column=2, value=label)
             ws.merge_cells(start_row=row_cur, start_column=2, end_row=row_cur, end_column=3)
@@ -483,6 +539,7 @@ def crear_excel_reess_sintetico(
     _escribir_hoja_provincial("2_1_4", "priv")
     _escribir_hoja_provincial("2_2_4", "pub")
 
+    # Si el test pasó un `mutador` (función saboteadora), la aplicamos justo antes de guardar.
     if mutador is not None:
         mutador(wb)
 
@@ -496,7 +553,13 @@ def _crear_parquets_fase6a_sinteticos(
     *,
     descuadrar_pob_continental: bool = False,
 ) -> tuple[Path, Path]:
-    """Construye los dos Parquet sintéticos de Fase 6A con cardinalidad exacta (221x26 y 218x180)."""
+    """Construye los dos Parquet sintéticos de Fase 6A con cardinalidad exacta (221x26 y 218x180).
+
+    Fabrica `poblacion_cantonal_2010_2035.parquet` (5,746 filas) y
+    `tasas_homicidios_cantonal_mensual.parquet` (39,240 filas) consistentes entre sí.
+    Si `descuadrar_pob_continental=True`, suma `+77` habitantes en un solo mes de un cantón
+    para comprobar en `test_12` que el cruce de población entre ambos Parquets detecta el error.
+    """
     directorio.mkdir(parents=True, exist_ok=True)
 
     # Distribuir 221 cantones: 3 en Galapagos ('20'), 218 repartidos en las 23 continentales
@@ -584,6 +647,9 @@ def _crear_parquets_fase6a_sinteticos(
     return ruta_pob, ruta_tasas
 
 
+# `@pytest.fixture` ("preparador reutilizable"): cada vez que un test pide `insumos_sinteticos`
+# en sus parámetros, `pytest` ejecuta esta función antes del test y le entrega el diccionario
+# recién creado en su propia carpeta temporal `tmp_path` (aislado de los demás tests).
 @pytest.fixture
 def insumos_sinteticos(tmp_path: Path) -> dict[str, Path]:
     """Crea un conjunto completo de insumos sinteticos validos en `tmp_path`."""
@@ -607,11 +673,16 @@ def insumos_sinteticos(tmp_path: Path) -> dict[str, Path]:
 
 
 # ---------------------------------------------------------------------------
-# 16 escenarios unitarios
+# 16 escenarios unitarios (prueban el "camino feliz" y 15 tipos de sabotaje)
 # ---------------------------------------------------------------------------
+# Nota sobre `with pytest.raises(ValueError, match="..."):` que verás repetido abajo:
+# Es una "trampa de error esperada": la prueba SOLO pasa en VERDE si el código de adentro
+# rechaza el dato roto lanzando `ValueError` con un mensaje que coincida con `match`. Si el
+# código NO fallara (dejando pasar un dato corrupto), la prueba fallaría en ROJO.
 
 
 def test_01_corrida_sintetica_valida_esquemas_y_escalas(insumos_sinteticos: dict[str, Path]) -> None:
+    """Camino feliz completo: verifica dimensiones, nombres, tipos (`dtypes`), escalas, alerta 2010, exclusiones y deflación negativa."""
     res = se.ejecutar_pipeline(
         excel_ipc_path=insumos_sinteticos["ipc"],
         excel_reess_path=insumos_sinteticos["reess"],
@@ -625,6 +696,7 @@ def test_01_corrida_sintetica_valida_esquemas_y_escalas(insumos_sinteticos: dict
     df_nac = res.df_nacional
     df_prov = res.df_provincial
 
+    # Comprueba formas exactas: 180 meses x 30 columnas (nacional) y 4,140 filas x 16 columnas (provincial).
     assert df_nac.shape == (180, 30)
     assert df_prov.shape == (4_140, 16)
     assert tuple(df_nac.columns) == se.COLUMNAS_PANEL_NACIONAL
@@ -635,7 +707,7 @@ def test_01_corrida_sintetica_valida_esquemas_y_escalas(insumos_sinteticos: dict
     for col, dtype_esp in se.DTYPES_PANEL_PROVINCIAL.items():
         assert str(df_prov[col].dtype) == dtype_esp
 
-    # Tasas, participaciones 0-100, razones 0-1 y alerta 2010
+    # Tasas, participaciones 0-100, razones 0-1 y alerta 2010 (exactamente 12 meses True solo en 2010).
     assert "tasa_mensual_no_anualizada_100k" in df_nac.columns
     assert "tasa_mensual_no_anualizada_100k" in df_prov.columns
     assert ((df_nac["participacion_empleo_joven_sin_ssc_pct"] > 0) & (df_nac["participacion_empleo_joven_sin_ssc_pct"] <= 100)).all()
@@ -654,12 +726,15 @@ def test_01_corrida_sintetica_valida_esquemas_y_escalas(insumos_sinteticos: dict
     assert (df_nac.loc[df_nac["mes"] == 7, "ipc_general_var_mensual_pct"] < 0).all()
 
 
+# `@pytest.mark.parametrize` corre este test 6 veces probando 6 valores corruptos distintos en el bloque INDICE del BCE:
+# texto libre (`"abc"`), separador de miles (`"1.234,56"`), vacío (`None`), booleano (`True`), cero (`0.0`) y negativo (`-5.0`).
 @pytest.mark.parametrize("valor_malo", ["abc", "1.234,56", None, True, 0.0, -5.0])
 def test_02_decimales_bce_corruptos_y_negativos_en_indice(
     insumos_sinteticos: dict[str, Path],
     tmp_path: Path,
     valor_malo: object,
 ) -> None:
+    """Verifica que el lector del BCE rechace cualquier valor inválido, nulo, cero o negativo en el índice IPC."""
     ipc_malo = crear_excel_bce_sintetico(
         tmp_path / "bce_corrupto.xlsx",
         celda_corrupta_indice=("2012-03", valor_malo),
@@ -677,6 +752,7 @@ def test_02_decimales_bce_corruptos_y_negativos_en_indice(
 
 
 def test_03_falta_mes_rezago_2009_bce(insumos_sinteticos: dict[str, Path], tmp_path: Path) -> None:
+    """Verifica que si falta un mes de rezago de 2009 (`2009-06`), el lector del BCE lo detecta porque no podría calcular la inflación anual de `2010-06`."""
     ipc_sin_2009 = crear_excel_bce_sintetico(
         tmp_path / "bce_sin_2009.xlsx",
         omitir_periodo_indice="2009-06",
@@ -696,6 +772,7 @@ def test_03_falta_mes_rezago_2009_bce(insumos_sinteticos: dict[str, Path], tmp_p
 def test_04_cambio_base_unidad_del_cuadro_bce(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica que si el BCE cambia el año base oficial (ej. `año 2014=100` en lugar de `julio 2025-junio 2026=100`), el pipeline aborte con error claro."""
     ipc_otra_base = crear_excel_bce_sintetico(
         tmp_path / "bce_otra_base.xlsx",
         base_texto="Unidad del cuadro: Índice, año 2014=100; variación anual, mensual y acumulada",
@@ -715,6 +792,7 @@ def test_04_cambio_base_unidad_del_cuadro_bce(
 def test_05_discrepancia_variacion_bce_y_desalineacion(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica 2 sabotajes de variación del BCE: perturbar `2018-04` en `+0.005` pp y correr 1 columna todo el bloque de variación mensual."""
     ipc_diff = crear_excel_bce_sintetico(
         tmp_path / "bce_diff.xlsx",
         perturbar_var_mensual=("2018-04", 0.005),
@@ -749,6 +827,7 @@ def test_05_discrepancia_variacion_bce_y_desalineacion(
 def test_06_hoja_reess_faltante_o_categoria_desconocida_1_1_5(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica 2 defectos estructurales del REESS: falta la pestaña `2_4_3` o aparece una etiqueta nueva fuera del vocabulario cerrado en `1_1_5`."""
     reess_sin_hoja = crear_excel_reess_sintetico(
         tmp_path / "reess_sin_243.xlsx", omitir_hoja="2_4_3"
     )
@@ -787,6 +866,7 @@ def test_06_hoja_reess_faltante_o_categoria_desconocida_1_1_5(
 def test_07_descuadre_sectorial_1_1_5(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica que si la fila `TOTAL EMPLEO REGISTRADO` de `1_1_5` difiere por `+5` de `priv+pub+dom+ssc`, el lector aborte."""
     def _romper_115(wb: openpyxl.Workbook) -> None:
         ws = wb["1_1_5"]
         ws.cell(row=11, column=15, value=int(ws.cell(row=11, column=15).value) + 5)
@@ -807,6 +887,7 @@ def test_07_descuadre_sectorial_1_1_5(
 def test_08_descuadre_2_0_3_o_2_4_3(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica que un descuadre de `+1` persona en los totales de las hojas de edad `2_0_3` o `2_4_3` respecto a `1_1_5` sea atrapado."""
     def _romper_203(wb: openpyxl.Workbook) -> None:
         ws = wb["2_0_3"]
         ws.cell(row=13, column=15, value=int(ws.cell(row=13, column=15).value) + 1)
@@ -843,6 +924,7 @@ def test_08_descuadre_2_0_3_o_2_4_3(
 def test_09_descuadre_masa_salarial_o_identidad_salarial(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica 2 sabotajes salariales: romper el total de masa salarial (`5_1_3`) en 0.1% y sumar `$0.05` al salario promedio (`4_2_3`)."""
     def _romper_masa(wb: openpyxl.Workbook) -> None:
         ws = wb["5_1_3"]
         ws.cell(row=13, column=15, value=float(ws.cell(row=13, column=15).value) * 1.001)
@@ -879,6 +961,7 @@ def test_09_descuadre_masa_salarial_o_identidad_salarial(
 def test_10_descuadre_provincial_y_conciliacion_nacional(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica las dos ecuaciones provinciales: `1_1_8 == 2_1_4 + 2_2_4` y conciliación provincial + residuos contra `1_1_5`."""
     def _romper_118(wb: openpyxl.Workbook) -> None:
         ws = wb["1_1_8"]
         ws.cell(row=7, column=16, value=int(ws.cell(row=7, column=16).value) + 3)
@@ -919,6 +1002,7 @@ def test_10_descuadre_provincial_y_conciliacion_nacional(
 def test_11_provincia_faltante_dpa_invalido_o_nombre_discrepante(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica el control territorial en REESS: rechaza códigos DPA inexistentes (`'99'`) o nombres de provincia que no coinciden con el catálogo INEC."""
     def _dpa_invalido(wb: openpyxl.Workbook) -> None:
         wb["1_1_8"].cell(row=7, column=2, value="99")
 
@@ -955,6 +1039,7 @@ def test_11_provincia_faltante_dpa_invalido_o_nombre_discrepante(
 def test_12_inconsistencia_poblacion_continental_entre_parquets(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Verifica que si `poblacion_cantonal` y `tasas_mensual` difieren en población (+77 hab.), `_cargar_y_agregar_fase6a` lo rechace."""
     pob_bad, tasas_bad = _crear_parquets_fase6a_sinteticos(
         tmp_path / "p6a_bad", descuadrar_pob_continental=True
     )
@@ -973,6 +1058,7 @@ def test_12_inconsistencia_poblacion_continental_entre_parquets(
 def test_13_no_sobrescritura_salidas_previas_si_falla_validacion(
     insumos_sinteticos: dict[str, Path], tmp_path: Path
 ) -> None:
+    """Garantía de seguridad ("todo o nada"): genera salidas válidas, luego corre con un BCE roto y comprueba que los 3 archivos previos quedan INTACTOS byte a byte."""
     se.ejecutar_pipeline(
         excel_ipc_path=insumos_sinteticos["ipc"],
         excel_reess_path=insumos_sinteticos["reess"],
@@ -986,6 +1072,7 @@ def test_13_no_sobrescritura_salidas_previas_si_falla_validacion(
     prov_path = insumos_sinteticos["out"] / se.ARCHIVO_PANEL_PROVINCIAL
     rep_path = insumos_sinteticos["report"]
 
+    # Guardamos una "fotografía" en bytes de los 3 archivos válidos antes de provocar el error.
     bytes_previos = {
         p: p.read_bytes() for p in (nac_path, prov_path, rep_path)
     }
@@ -1011,6 +1098,7 @@ def test_13_no_sobrescritura_salidas_previas_si_falla_validacion(
 def test_14_limpieza_temporales_ante_permission_error(
     insumos_sinteticos: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Simula con `monkeypatch` que Windows bloquea el archivo destino (`PermissionError`) y comprueba que `finally:` borra TODOS los archivos `.tmp.*`."""
     def _fallar_replace(src: object, dst: object) -> None:
         raise PermissionError("archivo bloqueado simulado")
 
@@ -1028,11 +1116,13 @@ def test_14_limpieza_temporales_ante_permission_error(
         )
 
     assert se.ARCHIVO_PANEL_NACIONAL in str(excinfo.value)
+    # `.glob("*.tmp.*")` busca cualquier archivo temporal rezagado; ambas listas deben quedar vacías `[]`.
     assert list(insumos_sinteticos["out"].glob("*.tmp.*")) == []
     assert list(insumos_sinteticos["report"].parent.glob("*.tmp.*")) == []
 
 
 def test_15_determinismo_e_idempotencia_cli(insumos_sinteticos: dict[str, Path]) -> None:
+    """Ejecuta `se.main(argv)` DOS veces seguidas y comprueba que los Parquets son idénticos, el `.md` es igual byte a byte, no fuga rutas absolutas ni incluye reloj (`Fecha UTC`)."""
     argv = [
         "--excel-ipc-path",
         str(insumos_sinteticos["ipc"]),
@@ -1058,6 +1148,7 @@ def test_15_determinismo_e_idempotencia_cli(insumos_sinteticos: dict[str, Path])
     prov_2 = pd.read_parquet(insumos_sinteticos["out"] / se.ARCHIVO_PANEL_PROVINCIAL)
     rep_2 = insumos_sinteticos["report"].read_bytes()
 
+    # `assert_frame_equal` compara ambos DataFrames celda por celda, índice y dtype exacto.
     pd.testing.assert_frame_equal(nac_1, nac_2)
     pd.testing.assert_frame_equal(prov_1, prov_2)
     assert rep_1 == rep_2
@@ -1073,6 +1164,7 @@ def test_16_manejo_errores_cli(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Comprueba que `se.main(...)` devuelve código `1` y un mensaje `[ERROR]` ASCII-seguro en `stderr` ante un archivo inexistente o un `.xlsx` corrupto."""
     # 1. Archivo faltante
     rc_missing = se.main(
         [
@@ -1123,10 +1215,14 @@ def test_16_manejo_errores_cli(
 # ---------------------------------------------------------------------------
 # Prueba de integracion solo lectura sobre insumos reales congelados
 # ---------------------------------------------------------------------------
+# `@pytest.fixture(scope="module")`: se ejecuta UNA sola vez para todo este archivo (ahorra
+# tiempo al correr sobre los Excel reales de varios megabytes). Como `tmp_path` solo existe
+# por función, aquí usamos `tmp_path_factory.mktemp(...)` para crear carpetas temporales.
 
 
 @pytest.fixture(scope="module")
 def integracion_real(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
+    """Ejecuta `ejecutar_pipeline` 2 veces sobre los 4 archivos REALES en carpetas temporales y calcula sus huellas SHA-256."""
     for ruta in (
         se.DEFAULT_EXCEL_IPC_PATH,
         se.DEFAULT_EXCEL_REESS_PATH,
@@ -1139,9 +1235,11 @@ def integracion_real(tmp_path_factory: pytest.TempPathFactory) -> dict[str, obje
     out_dir = tmp_path_factory.mktemp("fase6a_real_out")
     rep_path = tmp_path_factory.mktemp("fase6a_real_rep") / "verificacion_series_exogenas.md"
 
+    # Corrida 1 + huella digital criptográfica SHA-256 del reporte generado:
     res1 = se.ejecutar_pipeline(output_dir=out_dir, report_path=rep_path, escribir=True)
     sha1 = hashlib.sha256(rep_path.read_bytes()).hexdigest()
 
+    # Corrida 2 idéntica + segunda huella digital SHA-256:
     res2 = se.ejecutar_pipeline(output_dir=out_dir, report_path=rep_path, escribir=True)
     sha2 = hashlib.sha256(rep_path.read_bytes()).hexdigest()
 
@@ -1149,6 +1247,7 @@ def integracion_real(tmp_path_factory: pytest.TempPathFactory) -> dict[str, obje
 
 
 def test_integracion_insumos_reales_y_determinismo(integracion_real: dict[str, object]) -> None:
+    """Verifica con los datos REALES de Ecuador los `38,565` homicidios, tolerancias <= 1e-6, estabilidad juvenil en el quiebre SSC 2010 y determinismo SHA-256."""
     res1 = integracion_real["res1"]
     res2 = integracion_real["res2"]
     assert isinstance(res1, se.ResultadoSeriesExogenas)
@@ -1165,7 +1264,9 @@ def test_integracion_insumos_reales_y_determinismo(integracion_real: dict[str, o
     assert res1.validacion.max_diff_ipc_var_anual_pp <= 1e-6
     assert res1.validacion.max_abs_diff_salario_usd <= 1e-6
 
-    # Estabilidad de participacion juvenil sin SSC entre 2010-03 y 2010-06 (< 0.1 pp)
+    # Estabilidad de participacion juvenil sin SSC entre 2010-03 y 2010-06 (< 0.1 pp):
+    # demuestra que al restar el Seguro Social Campesino (`2_0_3 - 2_4_3`) la serie juvenil
+    # NO sufre el salto artificial de junio 2010!
     mar_2010 = float(
         res1.df_nacional.loc[
             res1.df_nacional["periodo"] == "2010-03",
@@ -1180,7 +1281,7 @@ def test_integracion_insumos_reales_y_determinismo(integracion_real: dict[str, o
     )
     assert abs(jun_2010 - mar_2010) < 0.1
 
-    # Igualdad SHA-256 byte a byte entre dos corridas consecutivas
+    # Igualdad SHA-256 byte a byte entre dos corridas consecutivas (reproducibilidad total).
     assert integracion_real["sha1"] == integracion_real["sha2"]
     pd.testing.assert_frame_equal(res1.df_nacional, res2.df_nacional)
     pd.testing.assert_frame_equal(res1.df_provincial, res2.df_provincial)

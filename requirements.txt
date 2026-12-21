@@ -1,28 +1,30 @@
-# ============================================================
-# DEPENDENCIAS: Homicidios Ecuador (2010-2024)
-# Python 3.13 | Entorno Virtual Aislado
-# ============================================================
+# ============================================================================
+# DEPENDENCIAS DEL PROYECTO: Homicidios Ecuador (2010-2024)
+# Python 3.13 | Entorno Virtual Aislado (.venv)
+# ============================================================================
 
-# ── CORE: Manipulación de Datos ──
+# ======== FASES 1-5: INGESTA, LIMPIEZA, GEOESPACIAL Y EXPORTACIÓN ========
+# Manipulación tabular, arreglos numéricos y almacenamiento columnar Parquet
+numpy>=2.0,<3.0
 pandas>=2.2,<3.0
 pyarrow>=18.0
 
-# ── GEOESPACIAL ──
+# Validación geoespacial, proyecciones CRS (EPSG:4326 / EPSG:32717) y I/O vectorial (.shp / .gpkg)
 geopandas>=1.0,<2.0
 shapely>=2.0
 pyproj>=3.7
-fiona>=1.10
+pyogrio>=0.10
 
-# ── LIMPIEZA DE TEXTO ──
+# Normalización textual (remoción de tildes y diacríticos)
 unidecode>=1.3
 
-# ── VISUALIZACIÓN ──
+# Visualización cartográfica diagnóstica en modo desatendido (Agg, 300 DPI)
 matplotlib>=3.9
 
-# ── DESARROLLO ──
-pytest>=8.0
-
-# ── AUDITORÍA EXÓGENAS (FASE 6) ──
+# ======== FASE 6A: AUDITORÍA Y SERIES EXÓGENAS (EXCEL INEC / BCE) ========
+# Lectura en streaming (.xlsx) para población cantonal, IPC BCE y REESS INEC.
+# (Reutiliza además pandas, numpy, pyarrow, geopandas, shapely, pyogrio y unidecode de Fases 1-5.)
 openpyxl>=3.1,<4.0
 
-
+# ======== TESTING: PRUEBAS UNITARIAS E INTEGRACIÓN ========
+pytest>=8.0

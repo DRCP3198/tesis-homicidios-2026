@@ -353,3 +353,52 @@ SALIDA_MAPA_DIAGNOSTICO = FIGURAS_DIR / "mapa_diagnostico_continental.png"
 #   • mapa_diagnostico_galapagos.png    → mapa diagnóstico del archipiélago a 300 DPI.
 SALIDA_PARQUET_GALAPAGOS = PROCESSED_DIR / "homi_galapagos_referencia.parquet"
 SALIDA_MAPA_GALAPAGOS = FIGURAS_DIR / "mapa_diagnostico_galapagos.png"
+
+
+# ============================================================================
+# FASE 6A: UNIDADES ESPACIALES, POBLACIÓN, TASAS Y SERIES EXÓGENAS
+# ============================================================================
+# Centraliza las rutas y constantes principales de los 4 módulos de Fase 6A
+# (`src/eda_espaciotemporal/`), conservando intactas todas las constantes de Fases 1–5.
+
+# ── Directorios de entrada y salida de Fase 6A ──
+RAW_EXOGENAS_DIR = RAW_DIR / "variables_adicionales"     # Libros Excel crudos (solo lectura)
+PROCESSED_FASE6A_DIR = PROCESSED_DIR / "fase6a"          # 6 artefactos verificados (Parquet + GPKG)
+REPORTS_EDA_DIR = REPORTS_DIR / "eda"                    # 3 reportes Markdown de Fase 6A
+
+# ── Nombres y rutas de los 3 libros Excel institucionales (INEC / BCE) ──
+NOMBRE_EXCEL_POBLACION_FASE6A = "Tabulado_cantonal_2010-2035_rev2024.xlsx"
+NOMBRE_EXCEL_IPC_FASE6A = "BCEData-4.2.1-202611302213.xlsx"
+NOMBRE_EXCEL_REESS_FASE6A = "Indicadores Laborales_Empleo_05_2026.xlsx"
+
+ARCHIVO_EXCEL_POBLACION_FASE6A = RAW_EXOGENAS_DIR / NOMBRE_EXCEL_POBLACION_FASE6A
+ARCHIVO_EXCEL_IPC_FASE6A = RAW_EXOGENAS_DIR / NOMBRE_EXCEL_IPC_FASE6A
+ARCHIVO_EXCEL_REESS_FASE6A = RAW_EXOGENAS_DIR / NOMBRE_EXCEL_REESS_FASE6A
+
+# ── Nombres y rutas de los 6 artefactos de datos publicados en data/processed/fase6a/ ──
+NOMBRE_POBLACION_FASE6A = "poblacion_cantonal_2010_2035.parquet"
+NOMBRE_TASAS_ANUAL_FASE6A = "tasas_homicidios_cantonal_anual.parquet"
+NOMBRE_TASAS_MENSUAL_FASE6A = "tasas_homicidios_cantonal_mensual.parquet"
+NOMBRE_GPKG_CONTINENTAL_FASE6A = "unidades_cantonales_continental.gpkg"
+CAPA_GPKG_CONTINENTAL_FASE6A = "unidades_cantonales_continental"
+NOMBRE_PANEL_NACIONAL_FASE6A = "panel_nacional_mensual.parquet"
+NOMBRE_PANEL_PROVINCIAL_FASE6A = "panel_provincial_mensual.parquet"
+
+SALIDA_POBLACION_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_POBLACION_FASE6A
+SALIDA_TASAS_ANUAL_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_TASAS_ANUAL_FASE6A
+SALIDA_TASAS_MENSUAL_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_TASAS_MENSUAL_FASE6A
+SALIDA_GPKG_CONTINENTAL_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_GPKG_CONTINENTAL_FASE6A
+SALIDA_PANEL_NACIONAL_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_PANEL_NACIONAL_FASE6A
+SALIDA_PANEL_PROVINCIAL_FASE6A = PROCESSED_FASE6A_DIR / NOMBRE_PANEL_PROVINCIAL_FASE6A
+
+# ── Reportes Markdown generados por Fase 6A en reports/eda/ ──
+SALIDA_REPORTE_AUDITORIA_EXOGENAS = REPORTS_EDA_DIR / "auditoria_exogenas_raw.md"
+SALIDA_REPORTE_POBLACION_TASAS = REPORTS_EDA_DIR / "verificacion_poblacion_tasas.md"
+SALIDA_REPORTE_SERIES_EXOGENAS = REPORTS_EDA_DIR / "verificacion_series_exogenas.md"
+
+# ── Parámetros temporales y cartográficos de Fase 6A ──
+ANIO_INICIO_ESTUDIO = 2010             # Primer año de análisis (homicidios, población y exógenas)
+ANIO_FIN_VENTANA_PLAN_FASE6A = 2023    # Corte original del Plan de Tesis (2024 = extension_2024)
+ANIO_FIN_POBLACION_INEC = 2035         # Último año del tabulado de proyecciones INEC (2010-2035)
+CRS_METRICO_FASE6A = 32717             # WGS 84 / UTM Zona 17 Sur (metros, Ecuador continental)
+

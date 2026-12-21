@@ -1,18 +1,28 @@
 """
-main.py — Orquestador del pipeline de preprocesamiento.
+main.py — Orquestador maestro del pipeline (Fases 1–5 y Fase 6A).
 
-Ejecuta todas las fases en secuencia. Cada fase se activa
-progresivamente a medida que se implementan los módulos.
+Ejecuta las Fases 1–5 (ingesta, limpieza textual, filtrado temporal/geográfico,
+validación geoespacial y exportación/auditoría final) y la Fase 6A (auditoría de
+fuentes exógenas, unidades espaciales/tasas cantonales y series exógenas
+mensuales) dentro del mismo proceso de Python.
 
-Uso:
+Uso interactivo (sin argumentos):
     python main.py
 
-¿Qué es un "orquestador"?
-    Es el "director de orquesta": este archivo NO contiene la lógica pesada
-    (no limpia textos ni repara coordenadas él mismo), sino que llama en orden
-    a las funciones de cada módulo de `src/` y le pasa el resultado de una
-    fase a la siguiente, como una línea de ensamblaje.
+Uso no interactivo (banderas CLI):
+    python main.py --todo
+    python main.py --todo --incluir-auditoria
+    python main.py --fase 1-5
+    python main.py --fase 6a
+    python main.py --fase 6a --incluir-auditoria
+    python main.py --modulo-fase6a unidades_espaciales
 """
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Callable
 
 # ── Imports Fase 1: Ingesta ──
 # Importa las funciones encargadas de cargar los datos originales
@@ -96,6 +106,18 @@ from src.reportes.metricas_pipeline import (
 from src.visualizacion.mapa_diagnostico import (
     generar_mapa_diagnostico,
     generar_mapa_galapagos,
+)
+
+# ── Imports Fase 6A: Unidades espaciales, tasas y series exógenas ──
+from src.eda_espaciotemporal.auditar_exogenas import main as auditar_exogenas_main
+from src.eda_espaciotemporal.ejecutar_fase6a import ejecutar_fase6a
+from src.eda_espaciotemporal.series_exogenas import main as series_exogenas_main
+from src.eda_espaciotemporal.unidades_espaciales import main as unidades_espaciales_main
+
+MODULOS_FASE6A: tuple[str, ...] = (
+    "auditar_exogenas",
+    "unidades_espaciales",
+    "series_exogenas",
 )
 
 #pipeline = proceso general que coordina las etapas de preprocesamiento.
@@ -197,8 +219,8 @@ def ejecutar_exportacion_final(
     return df_etiquetado, resumen_auditoria
 
 
-def main():
-    """Función principal encargada de ejecutar el pipeline de preprocesamiento."""
+def ejecutar_fases_1_a_5() -> int:
+    """Ejecuta el pipeline completo de preprocesamiento (Fases 1 a 5)."""
 
     # ── FASE 1: Ingesta y Renombrado ──
     # Carga los datos originales de homicidios y guarda
@@ -338,10 +360,190 @@ def main():
     )
 
     print("\n[OK] Pipeline completo (Fases 1 a 5) ejecutado exitosamente.")
+    return 0
+
+
+def ejecutar_fase_6a(*, incluir_auditoria: bool = False) -> int:
+    """Ejecuta la Fase 6A en proceso mediante `ejecutar_fase6a(...)`."""
+    print("=" * 60)
+    etiqueta = (
+        "FASE 6A: AUDITORIA + UNIDADES ESPACIALES + SERIES EXOGENAS"
+        if incluir_auditoria
+        else "FASE 6A: UNIDADES ESPACIALES + SERIES EXOGENAS"
+    )
+    print(f"  {etiqueta}")
+    print("=" * 60)
+
+    resultado = ejecutar_fase6a(incluir_auditoria=incluir_auditoria)
+    if resultado.exit_code == 0:
+        print("\n[OK] Fase 6A ejecutada exitosamente.")
+    else:
+        print(
+            f"\n[ERROR] Fase 6A termino con codigo de salida {resultado.exit_code}.",
+            file=sys.stderr,
+        )
+    return resultado.exit_code
+
+
+def ejecutar_modulo_fase_6a(modulo: str) -> int:
+    """Ejecuta un módulo individual de Fase 6A en proceso con rutas por defecto."""
+    despachadores: dict[str, Callable[[list[str] | None], int]] = {
+        "auditar_exogenas": auditar_exogenas_main,
+        "unidades_espaciales": unidades_espaciales_main,
+        "series_exogenas": series_exogenas_main,
+    }
+    if modulo not in despachadores:
+        raise ValueError(
+            f"Modulo de Fase 6A no reconocido: {modulo!r}. "
+            f"Opciones validas: {', '.join(MODULOS_FASE6A)}."
+        )
+
+    print("=" * 60)
+    print(f"  FASE 6A — MODULO INDIVIDUAL: {modulo}")
+    print("=" * 60)
+    return despachadores[modulo]([])
+
+
+def ejecutar_todo(*, incluir_auditoria: bool = False) -> int:
+    """Ejecuta el pipeline completo desde 0: Fases 1–5 seguidas de Fase 6A."""
+    rc_1_5 = ejecutar_fases_1_a_5()
+    if rc_1_5 != 0:
+        return rc_1_5
+    return ejecutar_fase_6a(incluir_auditoria=incluir_auditoria)
+
+
+def _elegir_modulo_fase6a_interactivo(input_fn: Callable[[str], str]) -> int | None:
+    """Submenú interactivo para elegir y ejecutar un módulo individual de Fase 6A.
+
+    Retorna el código de salida del módulo ejecutado, o `None` si el usuario
+    decide volver al menú principal (`0`).
+    """
+    opciones_modulo = {
+        "1": "auditar_exogenas",
+        "2": "unidades_espaciales",
+        "3": "series_exogenas",
+    }
+    while True:
+        print("\n--- Modulos individuales de Fase 6A ---")
+        print("  1) auditar_exogenas    (Auditoria de solo lectura de Excel crudos)")
+        print("  2) unidades_espaciales (Poblacion, tasas cantonales y GeoPackage)")
+        print("  3) series_exogenas     (Paneles mensuales nacional y provincial)")
+        print("  0) Volver al menu principal")
+        try:
+            seleccion = input_fn("Selecciona un modulo [0-3]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nEjecucion cancelada por el usuario.")
+            return 0
+
+        if seleccion == "0":
+            return None
+        if seleccion in opciones_modulo:
+            return ejecutar_modulo_fase_6a(opciones_modulo[seleccion])
+        print("Opcion no valida. Ingresa 0, 1, 2 o 3.")
+
+
+def ejecutar_menu_interactivo(input_fn: Callable[[str], str] = input) -> int:
+    """Despliega el menú interactivo en consola cuando `main.py` se ejecuta sin argumentos."""
+    while True:
+        print("\n" + "=" * 62)
+        print("  PIPELINE DE HOMICIDIOS ECUADOR (2010-2024)")
+        print("=" * 62)
+        print("  1) Ejecutar TODO desde 0 (Fases 1-5 + Fase 6A)")
+        print("  2) Solo Fases 1-5")
+        print("  3) Solo Fase 6A (unidades espaciales + series exogenas)")
+        print("  4) Solo Fase 6A con auditoria (--incluir-auditoria)")
+        print("  5) Elegir modulo individual de Fase 6A")
+        print("  0) Salir")
+        print("=" * 62)
+        try:
+            opcion = input_fn("Elige una opcion [0-5]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nEjecucion cancelada por el usuario.")
+            return 0
+
+        if opcion == "0":
+            print("Saliendo sin ejecutar procesos.")
+            return 0
+        if opcion == "1":
+            return ejecutar_todo(incluir_auditoria=False)
+        if opcion == "2":
+            return ejecutar_fases_1_a_5()
+        if opcion == "3":
+            return ejecutar_fase_6a(incluir_auditoria=False)
+        if opcion == "4":
+            return ejecutar_fase_6a(incluir_auditoria=True)
+        if opcion == "5":
+            rc_mod = _elegir_modulo_fase6a_interactivo(input_fn)
+            if rc_mod is not None:
+                return rc_mod
+            continue
+
+        print("Opcion no valida. Ingresa un numero del 0 al 5.")
+
+
+def construir_parser_cli() -> argparse.ArgumentParser:
+    """Construye el parser CLI de `main.py` para ejecución no interactiva."""
+    parser = argparse.ArgumentParser(
+        prog="python main.py",
+        description=(
+            "Orquestador maestro del proyecto (Fases 1-5 y Fase 6A). "
+            "Si se ejecuta sin argumentos abre un menu interactivo."
+        ),
+    )
+    grupo_modo = parser.add_mutually_exclusive_group()
+    grupo_modo.add_argument(
+        "--todo",
+        action="store_true",
+        default=False,
+        help="Ejecuta el pipeline completo desde 0 (Fases 1-5 + Fase 6A).",
+    )
+    grupo_modo.add_argument(
+        "--fase",
+        choices=("1-5", "6a"),
+        default=None,
+        help="Ejecuta solo un bloque del pipeline: '1-5' (preprocesamiento) o '6a' (unidades + exogenas).",
+    )
+    grupo_modo.add_argument(
+        "--modulo-fase6a",
+        choices=MODULOS_FASE6A,
+        default=None,
+        help="Ejecuta un modulo individual de Fase 6A en proceso con rutas por defecto.",
+    )
+    parser.add_argument(
+        "--incluir-auditoria",
+        action="store_true",
+        default=False,
+        help="Incluye auditar_exogenas antes de Fase 6A (solo valido con --todo o --fase 6a).",
+    )
+    return parser
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    input_fn: Callable[[str], str] = input,
+) -> int:
+    """Punto de entrada CLI e interactivo del orquestador raíz."""
+    parser = construir_parser_cli()
+    args = parser.parse_args(argv)
+
+    if args.incluir_auditoria and not (args.todo or args.fase == "6a"):
+        parser.error("--incluir-auditoria solo se puede combinar con --todo o --fase 6a.")
+
+    if args.todo:
+        return ejecutar_todo(incluir_auditoria=args.incluir_auditoria)
+    if args.fase == "1-5":
+        return ejecutar_fases_1_a_5()
+    if args.fase == "6a":
+        return ejecutar_fase_6a(incluir_auditoria=args.incluir_auditoria)
+    if args.modulo_fase6a is not None:
+        return ejecutar_modulo_fase_6a(args.modulo_fase6a)
+
+    return ejecutar_menu_interactivo(input_fn=input_fn)
 
 
 # Punto de entrada del programa:
 # Cuando ejecutas `python main.py` en la terminal, Python pone "__main__" en
 # la variable especial `__name__` y entra aquí llamando a main().
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
