@@ -740,8 +740,8 @@ def _parsear_decimal_bce(
        (función auxiliar definida fuera de este bloque), comprueba que cumpla el
        patrón de `REGEX_DECIMAL_BCE` (expresión regular —regla escrita con símbolos
        para validar formatos de texto— que, según la nota previa, es
-       `^[+-]?\d+(?:[.,]\d+)?$`: `^` inicio del texto, `[+-]?` signo `+` o `-`
-       opcional, `\d+` uno o más dígitos, `(?:[.,]\d+)?` parte decimal opcional con
+       `^[+-]?\\d+(?:[.,]\\d+)?$`: `^` inicio del texto, `[+-]?` signo `+` o `-`
+       opcional, `\\d+` uno o más dígitos, `(?:[.,]\\d+)?` parte decimal opcional con
        punto o coma y dígitos, `$` fin del texto) y cambia `,` por `.` antes de
        convertir a `float`.
     4. Rechaza cualquier otro tipo de dato (como `Decimal`, `list` o fechas).
@@ -1041,72 +1041,59 @@ def _parsear_periodo_bce(valor: object) -> str | None:
     return f"{anio:04d}-{mes:02d}"
 
 
-    #REESS son las siglas del Registro Estadístico de Empleo en la Seguridad Social
-    def _parsear_periodo_reess(valor: object) -> str | None:
-        
-        """Convierte un encabezado de mes del Banco Central (ej. `"Ene 2006"`,
-    `"Ene 2010"` o `"Sept 2024"`) al formato `"YYYY-MM"` (4 dígitos de año,
-    guion y 2 dígitos de mes, ej. `"2010-01"` o `"2024-09"`).
+#REESS son las siglas del Registro Estadístico de Empleo en la Seguridad Social
+def _parsear_periodo_reess(valor: object) -> str | None:
+    """Convierte un encabezado temporal de las hojas del REESS (ej. `"ene.-09"`,
+    `"ene-2009"` o una fecha nativa de Excel `datetime`/`date`) al formato
+    canónico `"YYYY-MM"` (4 dígitos de año, guion y 2 dígitos de mes, ej.
+    `"2009-01"` o `"2024-12"`).
 
     "Parsear" (del inglés *parse*, analizar) es revisar `valor` (anotado como
-    `object`: admite texto, número, vacío u otro tipo) y devolver `str` (cadena
-    de texto) si encaja con mes+año, o `None` (vacío en Python) si NO encaja
-    (ej. `"Total"`), para que quien llamó a la función decida cómo reportar el
-    error. Solo trabaja en memoria RAM (memoria temporal de trabajo); no lee,
-    crea ni modifica archivos en disco.
+    `object`: admite fecha nativa, texto, número o vacío) y devolver `str`
+    (cadena de texto) si representa un mes+año válido, o `None` (vacío en
+    Python) si NO encaja (ej. `"Provincia"` o celda vacía). Solo trabaja en
+    memoria RAM (memoria temporal de trabajo); no lee, crea ni modifica
+    archivos en disco.
+
+    Por qué tiene 2 caminos distintos (a diferencia del BCE):
+    En el Excel del REESS, las cabeceras de mes pueden llegar de DOS formas:
+      - Como fecha real de Excel (`datetime(2010, 3, 1)` o `date(2010, 3, 1)`).
+      - Como texto con guion y año de 2 o 4 dígitos (`"ene.-09"` o `"dic-2024"`).
 
     Paso a paso:
-    1. `_limpiar_espacios(valor).lower()`: usa la función auxiliar de arriba para
-       quitar espacios sobrantes (y NBSP —*Non-Breaking Space*, espacio no
-       rompible `\\xa0`— si esa función lo convierte), y `.lower()` (del inglés
-       "más bajo") pasa todo a minúsculas (`"Ene 2010"` -> `"ene 2010"`). Si esa
-       función devolviera `None` en vez de `""`, `.lower()` fallaría con
-       `AttributeError`.
-    2. `if not limpio: return None`: si quedó texto vacío `""`, sale devolviendo `None`.
-    3. `REGEX_PERIODO_BCE.match(limpio)`: comprueba desde el inicio del texto si
-       cumple el patrón de `REGEX_PERIODO_BCE` (expresión regular —regla con
-       símbolos para validar formatos— definida arriba: mes + espacio + 4 dígitos).
-       `.match()` ("coincidir") devuelve un objeto de coincidencia `m`, o `None`
-       si no encaja.
-    4. `MESES_ABREV_ES_A_INT[m.group(1)]`: `m.group(1)` ("grupo 1") extrae el
-       primer paréntesis capturado por el patrón (la abreviatura del mes, ej.
-       `"ene"`) y lo busca en el diccionario `MESES_ABREV_ES_A_INT` (tabla
-       clave -> número definida arriba, ej. `"ene"` -> `1`, `"dic"` -> `12`).
-       Si el patrón dejara pasar una palabra que no esté en esa tabla, lanza
-       `KeyError` (error por clave inexistente) en lugar de devolver `None`.
-    5. `int(m.group(2))`: `m.group(2)` ("grupo 2") extrae el segundo paréntesis
-       (los 4 dígitos del año) e `int(...)` lo vuelve número entero (`"2010"` -> `2010`).
-    6. `f"{anio:04d}-{mes:02d}"`: *f-string* (texto formateado que reemplaza lo
-       que va entre `{...}`); `:04d` rellena el año con ceros a la izquierda
-       hasta 4 dígitos y `:02d` rellena el mes hasta 2 dígitos (`d` = entero decimal).
+    1. `isinstance(valor, (datetime, date))`: si Excel ya entregó un objeto de
+       fecha real, lee directamente `.year` (año) y `.month` (mes) y devuelve
+       `f"{valor.year:04d}-{valor.month:02d}"` (`:04d` = 4 dígitos, `:02d` = 2 dígitos).
+    2. `_limpiar_espacios(valor).lower()`: limpia espacios sobrantes/NBSP y pasa
+       a minúsculas (`"Ene.-09"` -> `"ene.-09"`). Si queda vacío `""`, retorna `None`.
+    3. `REGEX_PERIODO_REESS.match(limpio)`: valida el patrón mes abreviado +
+       punto opcional + guion `-` + año de 2 o 4 dígitos. Si no encaja, retorna `None`.
+    4. `MESES_ABREV_ES_A_INT[m.group(1)]`: traduce la abreviatura del mes (`"ene"` -> `1`).
+    5. `anio = int(anio_raw) if len(anio_raw) == 4 else 2000 + int(anio_raw)`:
+       si el año trajo 4 dígitos (`"2009"`), lo usa tal cual; si trajo 2 dígitos
+       (`"09"`), le suma `2000` para obtener `2009`.
+    6. Formatea y devuelve `"YYYY-MM"`.
     """
     # ==============================================================================
     # EJEMPLO MAESTRO (en memoria RAM; disco intacto)
     # ==============================================================================
-    # - "Ene 2010"  -> limpio="ene 2010"  -> group(1)="ene" (1), group(2)="2010" -> "2010-01"
-    # - "Sept 2024" -> limpio="sept 2024" -> group(1)="sept" (9), group(2)="2024" -> "2024-09"
-    #   (requiere que REGEX_PERIODO_BCE y MESES_ABREV_ES_A_INT incluyan "sept")
-    # - "Total"     -> limpio="total"     -> match devuelve None -> None
-    # - "" / None   -> limpio=""          -> if not limpio -> None
-    #
-    # Casos borde si arriba no están acotados:
-    # - "Ene 0099"       -> "0099-01" (no valida rango del año)
-    # - "Ene 2010 extra" -> "2010-01" si REGEX_PERIODO_BCE no termina en `$` o `\Z`
-    # - "foo 2020"       -> KeyError('foo') si el patrón acepta letras libres `[a-z]+`
+    # - `datetime(2010, 3, 1)` -> entra al 1er `if` -> `"2010-03"`
+    # - `"ene.-09"` -> limpio="ene.-09" -> group(1)="ene" (1), group(2)="09" (2009) -> `"2009-01"`
+    # - `"dic-2024"` -> limpio="dic-2024" -> group(1)="dic" (12), group(2)="2024" -> `"2024-12"`
+    # - `"Provincia"` / `""` / `None` -> `None`
     # ==============================================================================
-        
-        if isinstance(valor, (datetime, date)):
-            return f"{valor.year:04d}-{valor.month:02d}"
-        limpio = _limpiar_espacios(valor).lower()
-        if not limpio:
-            return None
-        m = REGEX_PERIODO_REESS.match(limpio)
-        if not m:
-            return None
-        mes = MESES_ABREV_ES_A_INT[m.group(1)]
-        anio_raw = m.group(2)
-        anio = int(anio_raw) if len(anio_raw) == 4 else 2000 + int(anio_raw)
-        return f"{anio:04d}-{mes:02d}"
+    if isinstance(valor, (datetime, date)):
+        return f"{valor.year:04d}-{valor.month:02d}"
+    limpio = _limpiar_espacios(valor).lower()
+    if not limpio:
+        return None
+    m = REGEX_PERIODO_REESS.match(limpio)
+    if not m:
+        return None
+    mes = MESES_ABREV_ES_A_INT[m.group(1)]
+    anio_raw = m.group(2)
+    anio = int(anio_raw) if len(anio_raw) == 4 else 2000 + int(anio_raw)
+    return f"{anio:04d}-{mes:02d}"
 
 
 def _periodo_anterior(periodo: str, *, meses: int) -> str:

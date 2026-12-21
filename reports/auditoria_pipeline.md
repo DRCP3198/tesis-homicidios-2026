@@ -1,6 +1,6 @@
 # Auditoría Estadística Integral del Pipeline (Fases 1 a 5)
 
-- **Fecha de generación (UTC):** `2026-11-30T17:35:37Z`
+- **Fecha de generación (UTC):** `2026-12-21T21:02:17Z`
 - **Integridad contable extremo a extremo:** **VERIFICADA (100% cuadre contable)**
 - **Cobertura temporal validada:** `2010-01-01 a 2024-12-31`
 - **Cobertura territorial continental:** `23` provincias | `211` cantones
