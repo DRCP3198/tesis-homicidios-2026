@@ -328,7 +328,7 @@ def analizar_moran_global_anual(
     permutations: int = PERMUTACIONES_DEFAULT,
     seed: int = SEMILLA_ESPACIAL,
 ) -> pd.DataFrame:
-    """Evalúa evolución anual (2010–2024) de Moran y Moran_Rate cantonal (Queen y KNN-6)."""
+    """Evalúa evolución anual (2010–2024) de Moran y Moran_Rate cantonal con FDR-BH por familia."""
     orden_dpa = gdf_cant["dpa_canton"].tolist()
     filas: list[dict[str, Any]] = []
 
@@ -352,16 +352,39 @@ def analizar_moran_global_anual(
                 permutations=permutations,
                 seed=seed + anio,
             )
+            es_principal = nombre_w == "queen_cantonal"
             filas.append(
                 {
                     "anio": anio,
                     "regimen": regimen,
                     "matriz_w": nombre_w,
+                    "rol_hipotesis": "principal" if es_principal else "sensibilidad_matriz_w",
+                    "familia_fdr_global": (
+                        "cantonal_anual_queen_m15" if es_principal else "cantonal_anual_knn6_m15"
+                    ),
+                    "familia_fdr_m": 15,
                     "homicidios_anio": int(eventos.sum()),
                     **res,
                 }
             )
-    return pd.DataFrame(filas)
+
+    df = pd.DataFrame(filas)
+    # Corrección FDR-BH por familia anual (m = 15) dentro de cada matriz W y cada estadístico
+    df["moran_p_fdr_tasa"] = np.nan
+    df["sig_moran_tasa_fdr_5pct"] = False
+    df["moran_rate_p_fdr"] = np.nan
+    df["sig_moran_rate_fdr_5pct"] = False
+
+    for nombre_w in ("queen_cantonal", "knn6_cantonal"):
+        mask = df["matriz_w"] == nombre_w
+        p_tasa_fdr = ajustar_fdr_bh(df.loc[mask, "moran_p_sim_tasa"].to_numpy(dtype=float))
+        p_rate_fdr = ajustar_fdr_bh(df.loc[mask, "moran_rate_p_sim"].to_numpy(dtype=float))
+        df.loc[mask, "moran_p_fdr_tasa"] = np.round(p_tasa_fdr, 4)
+        df.loc[mask, "sig_moran_tasa_fdr_5pct"] = p_tasa_fdr < ALPHA_ESPACIAL
+        df.loc[mask, "moran_rate_p_fdr"] = np.round(p_rate_fdr, 4)
+        df.loc[mask, "sig_moran_rate_fdr_5pct"] = p_rate_fdr < ALPHA_ESPACIAL
+
+    return df
 
 
 def _agregar_cantonal_por_corte(
@@ -665,8 +688,54 @@ def analizar_moran_y_local_por_regimen(
                 )
             )
 
+    df_global = pd.DataFrame(filas_global)
+    # Separar regímenes disjuntos (m = 3) de ventanas solapadas de sensibilidad (m = 2)
+    es_disjunto = df_global["corte"].isin(ORDEN_REGIMENES)
+    df_global["tipo_corte_temporal"] = np.where(
+        es_disjunto, "regimen_disjunto", "ventana_solapada_sensibilidad"
+    )
+
+    roles_global: list[str] = []
+    familias_global: list[str] = []
+    tamanos_m: list[int] = []
+    for _, row in df_global.iterrows():
+        esc = str(row["escala"])
+        mw = str(row["matriz_w"])
+        tipo = str(row["tipo_corte_temporal"])
+        pref = "cantonal" if esc == "cantonal_218" else "provincial"
+        mat_tag = "queen" if "queen" in mw else "knn6"
+        if tipo == "regimen_disjunto":
+            if esc == "cantonal_218" and mw == "queen_cantonal":
+                roles_global.append("principal")
+            elif esc == "cantonal_218":
+                roles_global.append("sensibilidad_matriz_w")
+            else:
+                roles_global.append("contraste_escala_maup")
+            familias_global.append(f"{pref}_regimenes_disjuntos_{mat_tag}_m3")
+            tamanos_m.append(3)
+        else:
+            roles_global.append("sensibilidad_ventana_solapada")
+            familias_global.append(f"{pref}_ventanas_solapadas_{mat_tag}_m2")
+            tamanos_m.append(2)
+
+    df_global["rol_hipotesis"] = roles_global
+    df_global["familia_fdr_global"] = familias_global
+    df_global["familia_fdr_m"] = tamanos_m
+    df_global["moran_p_fdr_tasa"] = np.nan
+    df_global["sig_moran_tasa_fdr_5pct"] = False
+    df_global["moran_rate_p_fdr"] = np.nan
+    df_global["sig_moran_rate_fdr_5pct"] = False
+
+    for fam, idx in df_global.groupby("familia_fdr_global").groups.items():
+        p_tasa_fdr = ajustar_fdr_bh(df_global.loc[idx, "moran_p_sim_tasa"].to_numpy(dtype=float))
+        p_rate_fdr = ajustar_fdr_bh(df_global.loc[idx, "moran_rate_p_sim"].to_numpy(dtype=float))
+        df_global.loc[idx, "moran_p_fdr_tasa"] = np.round(p_tasa_fdr, 4)
+        df_global.loc[idx, "sig_moran_tasa_fdr_5pct"] = p_tasa_fdr < ALPHA_ESPACIAL
+        df_global.loc[idx, "moran_rate_p_fdr"] = np.round(p_rate_fdr, 4)
+        df_global.loc[idx, "sig_moran_rate_fdr_5pct"] = p_rate_fdr < ALPHA_ESPACIAL
+
     return (
-        pd.DataFrame(filas_global),
+        df_global,
         pd.concat(filas_lisa_cant, ignore_index=True),
         pd.DataFrame(filas_resumen_lisa),
         pd.concat(filas_lisa_prov, ignore_index=True),
@@ -776,6 +845,250 @@ def construir_auditoria_pruebas_multiples(
             },
         },
     }
+
+
+def construir_auditoria_global_pruebas_multiples(
+    df_moran_anual: pd.DataFrame,
+    df_moran_reg: pd.DataFrame,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Audita multiplicidad (FDR-BH) en pruebas globales Moran y Moran_Rate.
+
+    Separa explícitamente hipótesis principales (`Moran_Rate` sobre `Queen` en
+    series anuales y en 3 regímenes disjuntos, más contraste provincial de escala)
+    de los análisis de sensibilidad (matriz `KNN-6`, estimador clásico de tasa cruda
+    `Moran`, y ventanas temporales solapadas `2010–2024_completo` / `plan_2010_2023`),
+    y reporta además cotas conjuntas conservadoras (`m = 45` y `m = 90`).
+    """
+    filas: list[dict[str, Any]] = []
+
+    def _registrar(
+        *,
+        familia: str,
+        clasificacion: str,
+        escala: str,
+        matriz_w: str,
+        estadistico: str,
+        p_nom: np.ndarray,
+        p_fdr: np.ndarray,
+    ) -> None:
+        filas.append(
+            {
+                "familia": familia,
+                "clasificacion": clasificacion,
+                "escala": escala,
+                "matriz_w": matriz_w,
+                "estadistico": estadistico,
+                "m_pruebas": int(len(p_nom)),
+                "n_sig_nominal_5pct": int((p_nom < ALPHA_ESPACIAL).sum()),
+                "n_sig_fdr_5pct": int((p_fdr < ALPHA_ESPACIAL).sum()),
+                "p_sim_min": round(float(p_nom.min()), 4),
+                "p_sim_max": round(float(p_nom.max()), 4),
+                "p_fdr_min": round(float(p_fdr.min()), 4),
+                "p_fdr_max": round(float(p_fdr.max()), 4),
+            }
+        )
+
+    # 1. Familias anuales cantonales (m = 15 por matriz y estadístico)
+    for mw, clas_rate, clas_crudo in (
+        ("queen_cantonal", "principal", "sensibilidad_tasa_cruda"),
+        ("knn6_cantonal", "sensibilidad_matriz_w", "sensibilidad_matriz_y_tasa"),
+    ):
+        sub = df_moran_anual[df_moran_anual["matriz_w"] == mw]
+        fam = str(sub["familia_fdr_global"].iloc[0])
+        _registrar(
+            familia=fam,
+            clasificacion=clas_rate,
+            escala="cantonal_218",
+            matriz_w=mw,
+            estadistico="Moran_Rate",
+            p_nom=sub["moran_rate_p_sim"].to_numpy(dtype=float),
+            p_fdr=ajustar_fdr_bh(sub["moran_rate_p_sim"].to_numpy(dtype=float)),
+        )
+        _registrar(
+            familia=fam,
+            clasificacion=clas_crudo,
+            escala="cantonal_218",
+            matriz_w=mw,
+            estadistico="Moran_tasa_cruda",
+            p_nom=sub["moran_p_sim_tasa"].to_numpy(dtype=float),
+            p_fdr=ajustar_fdr_bh(sub["moran_p_sim_tasa"].to_numpy(dtype=float)),
+        )
+
+    # 2. Familias de cortes temporales (3 regímenes disjuntos vs. 2 ventanas solapadas)
+    orden_familias_reg = (
+        ("cantonal_regimenes_disjuntos_queen_m3", "principal", "sensibilidad_tasa_cruda"),
+        ("cantonal_regimenes_disjuntos_knn6_m3", "sensibilidad_matriz_w", "sensibilidad_matriz_y_tasa"),
+        ("provincial_regimenes_disjuntos_queen_m3", "contraste_escala_maup", "sensibilidad_escala_y_tasa"),
+        ("cantonal_ventanas_solapadas_queen_m2", "sensibilidad_ventana_solapada", "sensibilidad_ventana_y_tasa"),
+        ("cantonal_ventanas_solapadas_knn6_m2", "sensibilidad_ventana_y_matriz", "sensibilidad_ventana_matriz_tasa"),
+        ("provincial_ventanas_solapadas_queen_m2", "sensibilidad_ventana_provincial", "sensibilidad_ventana_prov_tasa"),
+    )
+    for fam, clas_rate, clas_crudo in orden_familias_reg:
+        sub = df_moran_reg[df_moran_reg["familia_fdr_global"] == fam]
+        esc = str(sub["escala"].iloc[0])
+        mw = str(sub["matriz_w"].iloc[0])
+        _registrar(
+            familia=fam,
+            clasificacion=clas_rate,
+            escala=esc,
+            matriz_w=mw,
+            estadistico="Moran_Rate",
+            p_nom=sub["moran_rate_p_sim"].to_numpy(dtype=float),
+            p_fdr=ajustar_fdr_bh(sub["moran_rate_p_sim"].to_numpy(dtype=float)),
+        )
+        _registrar(
+            familia=fam,
+            clasificacion=clas_crudo,
+            escala=esc,
+            matriz_w=mw,
+            estadistico="Moran_tasa_cruda",
+            p_nom=sub["moran_p_sim_tasa"].to_numpy(dtype=float),
+            p_fdr=ajustar_fdr_bh(sub["moran_p_sim_tasa"].to_numpy(dtype=float)),
+        )
+
+    # 3. Cotas conjuntas conservadoras (sensibilidad global omnibus: m = 45 y m = 90)
+    p_rate_45 = np.concatenate(
+        [
+            df_moran_anual["moran_rate_p_sim"].to_numpy(dtype=float),
+            df_moran_reg["moran_rate_p_sim"].to_numpy(dtype=float),
+        ]
+    )
+    p_rate_45_fdr = ajustar_fdr_bh(p_rate_45)
+    _registrar(
+        familia="cota_conjunta_moran_rate_m45",
+        clasificacion="sensibilidad_omnibus_conservadora",
+        escala="cantonal_y_provincial",
+        matriz_w="queen_y_knn6",
+        estadistico="Moran_Rate",
+        p_nom=p_rate_45,
+        p_fdr=p_rate_45_fdr,
+    )
+
+    p_todas_90 = np.concatenate(
+        [
+            df_moran_anual["moran_rate_p_sim"].to_numpy(dtype=float),
+            df_moran_anual["moran_p_sim_tasa"].to_numpy(dtype=float),
+            df_moran_reg["moran_rate_p_sim"].to_numpy(dtype=float),
+            df_moran_reg["moran_p_sim_tasa"].to_numpy(dtype=float),
+        ]
+    )
+    p_todas_90_fdr = ajustar_fdr_bh(p_todas_90)
+    _registrar(
+        familia="cota_conjunta_todas_pruebas_globales_m90",
+        clasificacion="sensibilidad_omnibus_conservadora",
+        escala="cantonal_y_provincial",
+        matriz_w="queen_y_knn6",
+        estadistico="Moran_y_Moran_Rate",
+        p_nom=p_todas_90,
+        p_fdr=p_todas_90_fdr,
+    )
+
+    df_aud = pd.DataFrame(filas)
+
+    # Índices de pruebas cantonales dentro del vector m = 45:
+    # 30 filas anuales cantonales + 10 filas de cortes cantonales (las 5 últimas son provinciales)
+    es_cant_45 = np.concatenate(
+        [
+            np.ones(len(df_moran_anual), dtype=bool),
+            (df_moran_reg["escala"] == "cantonal_218").to_numpy(dtype=bool),
+        ]
+    )
+    resumen_dict: dict[str, Any] = {
+        "metodo": "Benjamini-Hochberg (fdr_bh)",
+        "alpha": ALPHA_ESPACIAL,
+        "total_pruebas_globales_ejecutadas": int(len(p_todas_90)),
+        "total_pruebas_moran_rate": int(len(p_rate_45)),
+        "familias_principales": {
+            "F1_cantonal_anual_queen_m15": {
+                "m": 15,
+                "n_sig_nominal_5pct": int(
+                    df_moran_anual[df_moran_anual["matriz_w"] == "queen_cantonal"][
+                        "sig_moran_rate_5pct"
+                    ].sum()
+                ),
+                "n_sig_fdr_5pct": int(
+                    df_moran_anual[df_moran_anual["matriz_w"] == "queen_cantonal"][
+                        "sig_moran_rate_fdr_5pct"
+                    ].sum()
+                ),
+                "p_fdr_max": round(
+                    float(
+                        df_moran_anual[df_moran_anual["matriz_w"] == "queen_cantonal"][
+                            "moran_rate_p_fdr"
+                        ].max()
+                    ),
+                    4,
+                ),
+            },
+            "F2_cantonal_regimenes_disjuntos_queen_m3": {
+                "m": 3,
+                "n_sig_nominal_5pct": int(
+                    df_moran_reg[
+                        df_moran_reg["familia_fdr_global"]
+                        == "cantonal_regimenes_disjuntos_queen_m3"
+                    ]["sig_moran_rate_5pct"].sum()
+                ),
+                "n_sig_fdr_5pct": int(
+                    df_moran_reg[
+                        df_moran_reg["familia_fdr_global"]
+                        == "cantonal_regimenes_disjuntos_queen_m3"
+                    ]["sig_moran_rate_fdr_5pct"].sum()
+                ),
+                "p_fdr_max": round(
+                    float(
+                        df_moran_reg[
+                            df_moran_reg["familia_fdr_global"]
+                            == "cantonal_regimenes_disjuntos_queen_m3"
+                        ]["moran_rate_p_fdr"].max()
+                    ),
+                    4,
+                ),
+            },
+            "F3_provincial_regimenes_disjuntos_queen_m3": {
+                "m": 3,
+                "n_sig_nominal_5pct": int(
+                    df_moran_reg[
+                        df_moran_reg["familia_fdr_global"]
+                        == "provincial_regimenes_disjuntos_queen_m3"
+                    ]["sig_moran_rate_5pct"].sum()
+                ),
+                "n_sig_fdr_5pct": int(
+                    df_moran_reg[
+                        df_moran_reg["familia_fdr_global"]
+                        == "provincial_regimenes_disjuntos_queen_m3"
+                    ]["sig_moran_rate_fdr_5pct"].sum()
+                ),
+                "p_fdr_min": round(
+                    float(
+                        df_moran_reg[
+                            df_moran_reg["familia_fdr_global"]
+                            == "provincial_regimenes_disjuntos_queen_m3"
+                        ]["moran_rate_p_fdr"].min()
+                    ),
+                    4,
+                ),
+            },
+        },
+        "sensibilidad_omnibus_conservadora": {
+            "moran_rate_m45": {
+                "m": int(len(p_rate_45)),
+                "n_sig_nominal_5pct": int((p_rate_45 < ALPHA_ESPACIAL).sum()),
+                "n_sig_fdr_5pct": int((p_rate_45_fdr < ALPHA_ESPACIAL).sum()),
+                "cantonal_n_sig_fdr_5pct": int((p_rate_45_fdr[es_cant_45] < ALPHA_ESPACIAL).sum()),
+                "cantonal_m": int(es_cant_45.sum()),
+                "cantonal_p_fdr_max": round(float(p_rate_45_fdr[es_cant_45].max()), 4),
+                "provincial_n_sig_fdr_5pct": int(
+                    (p_rate_45_fdr[~es_cant_45] < ALPHA_ESPACIAL).sum()
+                ),
+            },
+            "todas_pruebas_globales_m90": {
+                "m": int(len(p_todas_90)),
+                "n_sig_nominal_5pct": int((p_todas_90 < ALPHA_ESPACIAL).sum()),
+                "n_sig_fdr_5pct": int((p_todas_90_fdr < ALPHA_ESPACIAL).sum()),
+            },
+        },
+    }
+    return df_aud, resumen_dict
 
 
 # ---------------------------------------------------------------------------
@@ -1074,6 +1387,7 @@ def renderizar_reporte_etapa4(
     df_w = tablas["e4_diagnostico_matrices_w"]
     df_anual = tablas["e4_moran_global_anual_cantonal"]
     df_reg = tablas["e4_moran_global_regimenes"]
+    df_aud_glob = tablas["e4_auditoria_moran_global_fdr"]
     df_lisa = tablas["e4_lisa_y_gi_cantonal_regimenes"]
     df_res_lisa = tablas["e4_resumen_clusters_lisa_por_regimen"]
     df_res_gi = tablas["e4_resumen_gi_star_por_regimen"]
@@ -1086,10 +1400,29 @@ def renderizar_reporte_etapa4(
             "homicidios_anio",
             "moran_I_tasa",
             "moran_p_sim_tasa",
+            "moran_p_fdr_tasa",
             "moran_rate_I",
             "moran_rate_z_sim",
             "moran_rate_p_sim",
-            "sig_moran_rate_5pct",
+            "moran_rate_p_fdr",
+            "sig_moran_rate_fdr_5pct",
+        ]
+    ]
+
+    reg_mostrar = df_reg[
+        [
+            "escala",
+            "corte",
+            "matriz_w",
+            "rol_hipotesis",
+            "familia_fdr_m",
+            "homicidios_corte",
+            "moran_I_tasa",
+            "moran_p_fdr_tasa",
+            "moran_rate_I",
+            "moran_rate_p_sim",
+            "moran_rate_p_fdr",
+            "sig_moran_rate_fdr_5pct",
         ]
     ]
 
@@ -1143,6 +1476,13 @@ def renderizar_reporte_etapa4(
         ]
     ].sort_values("tasa_eb_100k", ascending=False)
 
+    aud_glob = auditoria_fdr["global_moran"]
+    f1_g = aud_glob["familias_principales"]["F1_cantonal_anual_queen_m15"]
+    f2_g = aud_glob["familias_principales"]["F2_cantonal_regimenes_disjuntos_queen_m3"]
+    f3_g = aud_glob["familias_principales"]["F3_provincial_regimenes_disjuntos_queen_m3"]
+    s45_g = aud_glob["sensibilidad_omnibus_conservadora"]["moran_rate_m45"]
+    s90_g = aud_glob["sensibilidad_omnibus_conservadora"]["todas_pruebas_globales_m90"]
+
     sens_654 = auditoria_fdr["sensibilidad_familias_conjuntas"]["tres_regimenes_disjuntos_m654"]
     sens_872 = auditoria_fdr["sensibilidad_familias_conjuntas"]["cuatro_cortes_m872"]
     total_lisa_fdr_cant = int(df_lisa["lisa_sig_fdr_5pct"].sum())
@@ -1157,12 +1497,12 @@ def renderizar_reporte_etapa4(
         "# Informe Técnico — Fase 6B, Etapa 4: Análisis de Dependencia Espacial",
         "",
         "**Tesis:** *Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador*  ",
-        f"**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = {permutations}`, `semilla = {seed}`, `alpha = {ALPHA_ESPACIAL}`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` (`libpysal` + `esda`).",
+        f"**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = {permutations}`, `semilla = {seed}`, `alpha = {ALPHA_ESPACIAL}`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` aplicado tanto a las familias globales como a las locales (`libpysal` + `esda`).",
         "",
         "> **Distinción metodológica crítica (Resultados Inferenciales vs. Exploratorios):**",
-        "> - **Evidencia inferencial confirmada (escala global):** La autocorrelación espacial **global** cantonal (`Moran_Rate` anual `2010–2024` y por regímenes) es una prueba única por mapa y resulta **estadísticamente significativa** en los 15 años y en los 5 cortes temporales (`p_sim ≤ 0.003`).",
+        f"> - **Evidencia inferencial confirmada (escala global tras FDR-BH):** En conjunto, la Etapa 4 ejecuta `{aud_glob['total_pruebas_globales_ejecutadas']}` pruebas globales (`45` de `Moran_Rate` y `45` de `Moran` clásico) que **no son independientes** (comparten ventanas solapadas, dependencia temporal interanual y reespecificaciones de `W`/estimador). Separando hipótesis principales de análisis de sensibilidad y aplicando FDR-BH, la autocorrelación espacial **global cantonal** se confirma en **`{f1_g['n_sig_fdr_5pct']}/{f1_g['m']}` años (`2010–2024`, `p_fdr ≤ {f1_g['p_fdr_max']:.4f}`)** y en **`{f2_g['n_sig_fdr_5pct']}/{f2_g['m']}` regímenes disjuntos (`p_fdr ≤ {f2_g['p_fdr_max']:.4f}`)**, manteniéndose incluso bajo la cota conservadora conjunta de `m = 45` (`{s45_g['cantonal_n_sig_fdr_5pct']}/{s45_g['cantonal_m']}` pruebas cantonales significativas, `p_fdr ≤ {s45_g['cantonal_p_fdr_max']:.4f}`). A escala provincial (`N = 23`), **`{f3_g['n_sig_fdr_5pct']}/{f3_g['m']}` regímenes** son significativos.",
         f"> - **Evidencia inferencial confirmada (escala local tras FDR-BH):** Al corregir por pruebas múltiples con Benjamini-Hochberg (`alpha = 0.05`) sobre cada familia de `218` cantones (`23` provincias en escala provincial), **`{total_lisa_fdr_cant}` cantones resultan significativos en LISA (`Moran_Local_Rate`)**, **`{total_gi_fdr_cant}` cantones resultan significativos en Getis-Ord `Gi*`** y **`{total_lisa_fdr_prov}` provincias resultan significativas en LISA provincial**. En consecuencia, **no se declaran clústeres ni hotspots locales confirmados inferencialmente tras ajuste FDR** bajo la especificación actual (`M = {permutations}`).",
-        "> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.",
+        "> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones locales nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.",
         "",
         "---",
         "",
@@ -1175,25 +1515,38 @@ def renderizar_reporte_etapa4(
         "",
         "---",
         "",
-        "## 2. Autocorrelación espacial global (evidencia inferencial confirmada): I de Moran y `Moran_Rate`",
+        "## 2. Autocorrelación espacial global: I de Moran, `Moran_Rate` y multiplicidad global (FDR-BH)",
         "",
-        "> **Justificación de `Moran_Rate`:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas.",
+        "> **Justificación de `Moran_Rate` como estimador principal:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas. El índice `Moran` clásico sobre tasas crudas se conserva como **análisis de sensibilidad por estimador**.",
         "",
-        "### 2.1 Evolución anual cantonal (`2010–2024`, matriz `Queen`, 218 cantones)",
+        "### 2.1 Evolución anual cantonal (`2010–2024`, familia principal `F1`: `Queen`, `m = 15`)",
         "",
         _tabla_md(anual_queen),
         "",
-        "### 2.2 Resumen global por régimen temporal y escala (`Queen` y sensibilidad `KNN-6`)",
+        "### 2.2 Cortes temporales y escalas (`regímenes disjuntos` vs. `ventanas solapadas`, `Queen` vs. `KNN-6`)",
         "",
-        _tabla_md(df_reg),
+        _tabla_md(reg_mostrar),
+        "",
+        "### 2.3 Auditoría de multiplicidad en pruebas globales: hipótesis principales vs. análisis de sensibilidad",
+        "",
+        "- **Por qué las `90` pruebas globales no son `90` hipótesis independientes:**",
+        "  1. **Solapamiento temporal:** Los cortes `2010–2024_completo` (`38,565` eventos) y `plan_2010_2023` (`31,604` eventos) agregan exactamente los mismos datos ya evaluados en los `15` años individuales y en los `3` regímenes disjuntos (`2010–2017`, `2018–2020`, `2021–2024`).",
+        "  2. **Reespecificación de matriz y estimador sobre los mismos datos:** Replicar las pruebas con `KNN-6` (sensibilidad de vecindad) o con `Moran` clásico sobre tasa cruda (sensibilidad del estimador) evalúa robustez metodológica, no hipótesis independientes nuevas.",
+        "  3. **Dependencia serial interanual y agregación geográfica:** Años consecutivos comparten persistencia territorial (`I(1)` demostrada en Etapa 2) y el panel provincial (`23` unidades) es una agregación directa de los `218` cantones.",
+        "- **Arquitectura de familias globales adoptada y conveniencia de FDR-BH:** Resulta estadísticamente conveniente aplicar **Benjamini–Hochberg (`FDR-BH`)** dentro de cada familia coherente para controlar la tasa de falsos descubrimientos ante pruebas repetidas:",
+        "  - **Familias principales:** `F1` (`cantonal_anual_queen_m15`, `Moran_Rate`, `m = 15`), `F2` (`cantonal_regimenes_disjuntos_queen_m3`, `Moran_Rate`, `m = 3`) y `F3` (`provincial_regimenes_disjuntos_queen_m3`, contraste de escala MAUP, `m = 3`).",
+        "  - **Familias de sensibilidad (no independientes de F1–F3):** `KNN-6` (`m = 15` anual y `m = 3` regímenes), `Moran` clásico sobre tasa cruda (`m = 15` y `m = 3`) y ventanas solapadas (`2010–2024_completo` y `plan_2010_2023`, `m = 2`).",
+        f"  - **Cotas conjuntas conservadoras (sensibilidad omnibus):** Incluso agrupando todas las `45` pruebas `Moran_Rate` (`m = 45`) se confirman **`{s45_g['cantonal_n_sig_fdr_5pct']}/{s45_g['cantonal_m']}` pruebas cantonales (`p_fdr ≤ {s45_g['cantonal_p_fdr_max']:.4f}`)** y **`{s45_g['provincial_n_sig_fdr_5pct']}/5` provinciales**; agrupando las `90` pruebas globales (`Moran` + `Moran_Rate`, `m = 90`), **`{s90_g['n_sig_fdr_5pct']}/{s90_g['m']}`** siguen siendo significativas (exactamente las mismas `79` pruebas que bajo significancia nominal; la única prueba cantonal no significativa es `2016` con tasa cruda `Queen`, `p_sim = p_fdr = 0.0950`, que `Moran_Rate` sí confirma en `p_sim = p_fdr = 0.0030`).",
+        "",
+        _tabla_md(df_aud_glob),
         "",
         "---",
         "",
-        "## 3. Auditoría de pruebas múltiples (FDR-BH) y definición de familias de hipótesis",
+        "## 3. Auditoría de pruebas múltiples locales (FDR-BH) y definición de familias de hipótesis",
         "",
-        "### 3.1 Definición y justificación de la familia primaria de hipótesis",
+        "### 3.1 Definición y justificación de la familia primaria local",
         "",
-        "- **Familia primaria adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).",
+        "- **Familia primaria local adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).",
         "- **Fundamento estadístico y sustantivo:**",
         "  1. Cada régimen temporal (`2010–2017`, `2018–2020`, `2021–2024`) corresponde a un régimen estructural distinto (confirmado en las Etapas 1–2) y plantea una pregunta cartográfica independiente (mapa local del régimen), acorde con la práctica estándar en econometría espacial local (Anselin, 1995; Caldas de Castro y Singer, 2006).",
         "  2. El corte `2010–2024_completo` es la **unión agregada** de los tres regímenes disjuntos; agrupar los cuatro cortes en una única familia de `872` pruebas (`4 × 218`) duplicaría la información de los mismos `38,565` homicidios e introduciría dependencia redundante artificial.",
@@ -1203,7 +1556,7 @@ def renderizar_reporte_etapa4(
         f"  - *Sensibilidad `m = 872` (4 cortes conjuntos):* LISA FDR<0.05 = **`{sens_872['lisa_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_872['lisa_p_fdr_min']:.4f}`); `Gi*` FDR<0.05 = **`{sens_872['gi_n_sig_fdr_5pct']}`** (`p_fdr_min = {sens_872['gi_p_fdr_min']:.4f}`).",
         f"- **Limitación de resolución discreta de permutaciones (`M = {permutations}`):** Con `M = {permutations}` permutaciones y prueba bilateral (`alternative = two-sided`), el valor `p_sim` discreto mínimo alcanzable en `esda` es `0.003` (en `2021–2024`, `12` cantones alcanzan exactamente ese piso en LISA, arrojando `p_fdr = 0.003 × 218 / 12 = 0.0545 > 0.05`, y `6` cantones en `Gi*`, arrojando `p_fdr_min = 0.0898 > 0.05`). Esta cota discreta limita la potencia bajo FDR con `M = 999`; no obstante, manteniendo intacta la especificación reproducible de la Fase 6B, se reporta con rigor que **ningún cantón supera el umbral inferencial FDR del 5%**.",
         "",
-        "### 3.2 Tabla de auditoría: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)",
+        "### 3.2 Tabla de auditoría local: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)",
         "",
         _tabla_md(df_aud_cant),
         "",
@@ -1235,7 +1588,7 @@ def renderizar_reporte_etapa4(
         "",
         "## 5. Implicación para el modelado espaciotemporal (Fase 7)",
         "",
-        "- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, `p_sim = 0.001` en `2021–2024` y significativa en los 15 años `2010–2024`, robusta frente a `KNN-6`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.",
+        "- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, significativa tras FDR-BH en `15/15` años, `3/3` regímenes disjuntos y `40/40` pruebas cantonales incluso bajo la cota conjunta `m = 45`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.",
         "- **Lectura cautelosa de la escala local:** Aunque los mapas locales nominales (`p_sim < 0.05`) sugieren de forma exploratoria una fuerte concentración en el eje costero (`Guayas–Los Ríos–El Oro`), **ningún cantón individual queda confirmado inferencialmente tras FDR-BH con `M = 999`**. Por tanto, la Fase 7 debe introducir estructura espacial **a nivel de todo el sistema de 218 cantones** (matriz `W` topológica, rezagos espaciales `W · y`, efectos aleatorios espaciales o modelos espaciotemporales de conteo con *offset* poblacional), evitando decisiones de modelado basadas en etiquetas locales nominales tratadas como certeza inferencial.",
         "",
         "---",
@@ -1300,11 +1653,16 @@ def ejecutar_etapa4(
     )
     df_res_gi = resumir_gi_star_por_corte(df_lisa_cant)
     auditoria_fdr = construir_auditoria_pruebas_multiples(df_lisa_cant, df_lisa_prov)
+    df_aud_glob, aud_glob_dict = construir_auditoria_global_pruebas_multiples(
+        df_moran_anual, df_moran_reg
+    )
+    auditoria_fdr["global_moran"] = aud_glob_dict
 
     tablas: dict[str, pd.DataFrame] = {
         "e4_diagnostico_matrices_w": df_w,
         "e4_moran_global_anual_cantonal": df_moran_anual,
         "e4_moran_global_regimenes": df_moran_reg,
+        "e4_auditoria_moran_global_fdr": df_aud_glob,
         "e4_lisa_y_gi_cantonal_regimenes": df_lisa_cant,
         "e4_resumen_clusters_lisa_por_regimen": df_res_lisa,
         "e4_resumen_gi_star_por_regimen": df_res_gi,

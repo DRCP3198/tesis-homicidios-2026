@@ -1,12 +1,12 @@
 # Informe Técnico — Fase 6B, Etapa 4: Análisis de Dependencia Espacial
 
 **Tesis:** *Series de tiempo usando multivariables enfocadas a homicidios para la localización en espacio y tiempo del delito en Ecuador*  
-**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = 999`, `semilla = 42`, `alpha = 0.05`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` (`libpysal` + `esda`).
+**Parámetros reproducibles:** `CRS = EPSG:32717` (UTM 17S en metros), `permutaciones = 999`, `semilla = 42`, `alpha = 0.05`, pruebas locales `alternative = two-sided`, ajuste por multiplicidad `Benjamini-Hochberg (FDR-BH)` aplicado tanto a las familias globales como a las locales (`libpysal` + `esda`).
 
 > **Distinción metodológica crítica (Resultados Inferenciales vs. Exploratorios):**
-> - **Evidencia inferencial confirmada (escala global):** La autocorrelación espacial **global** cantonal (`Moran_Rate` anual `2010–2024` y por regímenes) es una prueba única por mapa y resulta **estadísticamente significativa** en los 15 años y en los 5 cortes temporales (`p_sim ≤ 0.003`).
+> - **Evidencia inferencial confirmada (escala global tras FDR-BH):** En conjunto, la Etapa 4 ejecuta `90` pruebas globales (`45` de `Moran_Rate` y `45` de `Moran` clásico) que **no son independientes** (comparten ventanas solapadas, dependencia temporal interanual y reespecificaciones de `W`/estimador). Separando hipótesis principales de análisis de sensibilidad y aplicando FDR-BH, la autocorrelación espacial **global cantonal** se confirma en **`15/15` años (`2010–2024`, `p_fdr ≤ 0.0030`)** y en **`3/3` regímenes disjuntos (`p_fdr ≤ 0.0010`)**, manteniéndose incluso bajo la cota conservadora conjunta de `m = 45` (`40/40` pruebas cantonales significativas, `p_fdr ≤ 0.0034`). A escala provincial (`N = 23`), **`0/3` regímenes** son significativos.
 > - **Evidencia inferencial confirmada (escala local tras FDR-BH):** Al corregir por pruebas múltiples con Benjamini-Hochberg (`alpha = 0.05`) sobre cada familia de `218` cantones (`23` provincias en escala provincial), **`0` cantones resultan significativos en LISA (`Moran_Local_Rate`)**, **`0` cantones resultan significativos en Getis-Ord `Gi*`** y **`0` provincias resultan significativas en LISA provincial**. En consecuencia, **no se declaran clústeres ni hotspots locales confirmados inferencialmente tras ajuste FDR** bajo la especificación actual (`M = 999`).
-> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.
+> - **Resultados exploratorios nominales (`p_sim < 0.05`, sin ajuste FDR):** Las agrupaciones locales nominales (`lisa_cluster_5pct` y `gi_star_categoria`) se conservan y reportan **estrictamente como patrones exploratorios descriptivos** para orientar la lectura geográfica y el diseño del modelado espacial en la Fase 7, **no como descubrimientos locales confirmados por inferencia múltiple**.
 
 ---
 
@@ -23,57 +23,89 @@
 
 ---
 
-## 2. Autocorrelación espacial global (evidencia inferencial confirmada): I de Moran y `Moran_Rate`
+## 2. Autocorrelación espacial global: I de Moran, `Moran_Rate` y multiplicidad global (FDR-BH)
 
-> **Justificación de `Moran_Rate`:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas.
+> **Justificación de `Moran_Rate` como estimador principal:** Ante el problema de los números pequeños en cantones poco poblados, `Moran_Rate` pondera explícitamente la varianza heterogénea por población (`eventos`, `población`), evitando distorsiones propias de las tasas crudas. El índice `Moran` clásico sobre tasas crudas se conserva como **análisis de sensibilidad por estimador**.
 
-### 2.1 Evolución anual cantonal (`2010–2024`, matriz `Queen`, 218 cantones)
+### 2.1 Evolución anual cantonal (`2010–2024`, familia principal `F1`: `Queen`, `m = 15`)
 
-| anio | regimen | homicidios_anio | moran_I_tasa | moran_p_sim_tasa | moran_rate_I | moran_rate_z_sim | moran_rate_p_sim | sig_moran_rate_5pct |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2010 | 2010-2017 | 2,624 | 0.3798 | 0.0010 | 0.4030 | 9.6200 | 0.0010 | Sí |
-| 2011 | 2010-2017 | 2,343 | 0.3959 | 0.0010 | 0.4054 | 9.4892 | 0.0010 | Sí |
-| 2012 | 2010-2017 | 1,922 | 0.2340 | 0.0010 | 0.2325 | 6.2755 | 0.0010 | Sí |
-| 2013 | 2010-2017 | 1,725 | 0.2496 | 0.0010 | 0.2620 | 6.5381 | 0.0010 | Sí |
-| 2014 | 2010-2017 | 1,307 | 0.1857 | 0.0010 | 0.2431 | 5.8046 | 0.0010 | Sí |
-| 2015 | 2010-2017 | 1,045 | 0.1313 | 0.0030 | 0.1799 | 4.5222 | 0.0010 | Sí |
-| 2016 | 2010-2017 | 953 | 0.0571 | 0.0950 | 0.1363 | 3.1489 | 0.0030 | Sí |
-| 2017 | 2010-2017 | 956 | 0.1857 | 0.0010 | 0.2584 | 6.3750 | 0.0010 | Sí |
-| 2018 | 2018-2020 | 989 | 0.1837 | 0.0010 | 0.2718 | 6.6379 | 0.0010 | Sí |
-| 2019 | 2018-2020 | 1,180 | 0.1651 | 0.0010 | 0.2618 | 6.3401 | 0.0010 | Sí |
-| 2020 | 2018-2020 | 1,362 | 0.2120 | 0.0010 | 0.3100 | 7.4797 | 0.0010 | Sí |
-| 2021 | 2021-2024 | 2,472 | 0.3186 | 0.0010 | 0.3280 | 7.6575 | 0.0010 | Sí |
-| 2022 | 2021-2024 | 4,769 | 0.3278 | 0.0010 | 0.3098 | 7.2757 | 0.0010 | Sí |
-| 2023 | 2021-2024 | 7,957 | 0.4946 | 0.0010 | 0.4930 | 10.9747 | 0.0010 | Sí |
-| 2024 | 2021-2024 | 6,961 | 0.4689 | 0.0010 | 0.4681 | 11.3088 | 0.0010 | Sí |
+| anio | regimen | homicidios_anio | moran_I_tasa | moran_p_sim_tasa | moran_p_fdr_tasa | moran_rate_I | moran_rate_z_sim | moran_rate_p_sim | moran_rate_p_fdr | sig_moran_rate_fdr_5pct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2010 | 2010-2017 | 2,624 | 0.3798 | 0.0010 | 0.0012 | 0.4030 | 9.6200 | 0.0010 | 0.0011 | Sí |
+| 2011 | 2010-2017 | 2,343 | 0.3959 | 0.0010 | 0.0012 | 0.4054 | 9.4892 | 0.0010 | 0.0011 | Sí |
+| 2012 | 2010-2017 | 1,922 | 0.2340 | 0.0010 | 0.0012 | 0.2325 | 6.2755 | 0.0010 | 0.0011 | Sí |
+| 2013 | 2010-2017 | 1,725 | 0.2496 | 0.0010 | 0.0012 | 0.2620 | 6.5381 | 0.0010 | 0.0011 | Sí |
+| 2014 | 2010-2017 | 1,307 | 0.1857 | 0.0010 | 0.0012 | 0.2431 | 5.8046 | 0.0010 | 0.0011 | Sí |
+| 2015 | 2010-2017 | 1,045 | 0.1313 | 0.0030 | 0.0032 | 0.1799 | 4.5222 | 0.0010 | 0.0011 | Sí |
+| 2016 | 2010-2017 | 953 | 0.0571 | 0.0950 | 0.0950 | 0.1363 | 3.1489 | 0.0030 | 0.0030 | Sí |
+| 2017 | 2010-2017 | 956 | 0.1857 | 0.0010 | 0.0012 | 0.2584 | 6.3750 | 0.0010 | 0.0011 | Sí |
+| 2018 | 2018-2020 | 989 | 0.1837 | 0.0010 | 0.0012 | 0.2718 | 6.6379 | 0.0010 | 0.0011 | Sí |
+| 2019 | 2018-2020 | 1,180 | 0.1651 | 0.0010 | 0.0012 | 0.2618 | 6.3401 | 0.0010 | 0.0011 | Sí |
+| 2020 | 2018-2020 | 1,362 | 0.2120 | 0.0010 | 0.0012 | 0.3100 | 7.4797 | 0.0010 | 0.0011 | Sí |
+| 2021 | 2021-2024 | 2,472 | 0.3186 | 0.0010 | 0.0012 | 0.3280 | 7.6575 | 0.0010 | 0.0011 | Sí |
+| 2022 | 2021-2024 | 4,769 | 0.3278 | 0.0010 | 0.0012 | 0.3098 | 7.2757 | 0.0010 | 0.0011 | Sí |
+| 2023 | 2021-2024 | 7,957 | 0.4946 | 0.0010 | 0.0012 | 0.4930 | 10.9747 | 0.0010 | 0.0011 | Sí |
+| 2024 | 2021-2024 | 6,961 | 0.4689 | 0.0010 | 0.0012 | 0.4681 | 11.3088 | 0.0010 | 0.0011 | Sí |
 
-### 2.2 Resumen global por régimen temporal y escala (`Queen` y sensibilidad `KNN-6`)
+### 2.2 Cortes temporales y escalas (`regímenes disjuntos` vs. `ventanas solapadas`, `Queen` vs. `KNN-6`)
 
-| escala | corte | matriz_w | homicidios_corte | moran_I_tasa | moran_z_sim_tasa | moran_p_sim_tasa | sig_moran_tasa_5pct | moran_rate_I | moran_rate_z_sim | moran_rate_p_sim | sig_moran_rate_5pct | esperado_EI |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| cantonal_218 | 2010-2017 | queen_cantonal | 12,875 | 0.4316 | 10.3594 | 0.0010 | Sí | 0.4331 | 10.3883 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2010-2017 | knn6_cantonal | 12,875 | 0.3605 | 10.1542 | 0.0010 | Sí | 0.3637 | 10.2048 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2018-2020 | queen_cantonal | 3,531 | 0.3238 | 7.9344 | 0.0010 | Sí | 0.3989 | 9.7408 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2018-2020 | knn6_cantonal | 3,531 | 0.2397 | 7.0543 | 0.0010 | Sí | 0.2963 | 8.6888 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2021-2024 | queen_cantonal | 22,159 | 0.5285 | 12.5070 | 0.0010 | Sí | 0.5262 | 12.4531 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2021-2024 | knn6_cantonal | 22,159 | 0.4641 | 12.8548 | 0.0010 | Sí | 0.4605 | 12.7649 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2010-2024_completo | queen_cantonal | 38,565 | 0.5350 | 13.0523 | 0.0010 | Sí | 0.5338 | 13.0205 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | 2010-2024_completo | knn6_cantonal | 38,565 | 0.4647 | 13.5601 | 0.0010 | Sí | 0.4629 | 13.5205 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | plan_2010_2023 | queen_cantonal | 31,604 | 0.5101 | 12.1585 | 0.0010 | Sí | 0.5089 | 12.1196 | 0.0010 | Sí | -0.0046 |
-| cantonal_218 | plan_2010_2023 | knn6_cantonal | 31,604 | 0.4296 | 12.4308 | 0.0010 | Sí | 0.4277 | 12.3559 | 0.0010 | Sí | -0.0046 |
-| provincial_23 | 2010-2017 | queen_provincial | 12,875 | 0.0146 | 0.4953 | 0.2820 | No | 0.0143 | 0.4929 | 0.2790 | No | -0.0455 |
-| provincial_23 | 2018-2020 | queen_provincial | 3,531 | -0.0664 | -0.2119 | 0.4590 | No | -0.0680 | -0.2245 | 0.4590 | No | -0.0455 |
-| provincial_23 | 2021-2024 | queen_provincial | 22,159 | 0.1256 | 1.4151 | 0.0910 | No | 0.1253 | 1.4126 | 0.0920 | No | -0.0455 |
-| provincial_23 | 2010-2024_completo | queen_provincial | 38,565 | 0.0378 | 0.6396 | 0.2600 | No | 0.0376 | 0.6378 | 0.2600 | No | -0.0455 |
-| provincial_23 | plan_2010_2023 | queen_provincial | 31,604 | 0.0266 | 0.6587 | 0.2300 | No | 0.0263 | 0.6566 | 0.2290 | No | -0.0455 |
+| escala | corte | matriz_w | rol_hipotesis | familia_fdr_m | homicidios_corte | moran_I_tasa | moran_p_fdr_tasa | moran_rate_I | moran_rate_p_sim | moran_rate_p_fdr | sig_moran_rate_fdr_5pct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cantonal_218 | 2010-2017 | queen_cantonal | principal | 3 | 12,875 | 0.4316 | 0.0010 | 0.4331 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2010-2017 | knn6_cantonal | sensibilidad_matriz_w | 3 | 12,875 | 0.3605 | 0.0010 | 0.3637 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2018-2020 | queen_cantonal | principal | 3 | 3,531 | 0.3238 | 0.0010 | 0.3989 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2018-2020 | knn6_cantonal | sensibilidad_matriz_w | 3 | 3,531 | 0.2397 | 0.0010 | 0.2963 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2021-2024 | queen_cantonal | principal | 3 | 22,159 | 0.5285 | 0.0010 | 0.5262 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2021-2024 | knn6_cantonal | sensibilidad_matriz_w | 3 | 22,159 | 0.4641 | 0.0010 | 0.4605 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2010-2024_completo | queen_cantonal | sensibilidad_ventana_solapada | 2 | 38,565 | 0.5350 | 0.0010 | 0.5338 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | 2010-2024_completo | knn6_cantonal | sensibilidad_ventana_solapada | 2 | 38,565 | 0.4647 | 0.0010 | 0.4629 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | plan_2010_2023 | queen_cantonal | sensibilidad_ventana_solapada | 2 | 31,604 | 0.5101 | 0.0010 | 0.5089 | 0.0010 | 0.0010 | Sí |
+| cantonal_218 | plan_2010_2023 | knn6_cantonal | sensibilidad_ventana_solapada | 2 | 31,604 | 0.4296 | 0.0010 | 0.4277 | 0.0010 | 0.0010 | Sí |
+| provincial_23 | 2010-2017 | queen_provincial | contraste_escala_maup | 3 | 12,875 | 0.0146 | 0.4230 | 0.0143 | 0.2790 | 0.4185 | No |
+| provincial_23 | 2018-2020 | queen_provincial | contraste_escala_maup | 3 | 3,531 | -0.0664 | 0.4590 | -0.0680 | 0.4590 | 0.4590 | No |
+| provincial_23 | 2021-2024 | queen_provincial | contraste_escala_maup | 3 | 22,159 | 0.1256 | 0.2730 | 0.1253 | 0.0920 | 0.2760 | No |
+| provincial_23 | 2010-2024_completo | queen_provincial | sensibilidad_ventana_solapada | 2 | 38,565 | 0.0378 | 0.2600 | 0.0376 | 0.2600 | 0.2600 | No |
+| provincial_23 | plan_2010_2023 | queen_provincial | sensibilidad_ventana_solapada | 2 | 31,604 | 0.0266 | 0.2600 | 0.0263 | 0.2290 | 0.2600 | No |
+
+### 2.3 Auditoría de multiplicidad en pruebas globales: hipótesis principales vs. análisis de sensibilidad
+
+- **Por qué las `90` pruebas globales no son `90` hipótesis independientes:**
+  1. **Solapamiento temporal:** Los cortes `2010–2024_completo` (`38,565` eventos) y `plan_2010_2023` (`31,604` eventos) agregan exactamente los mismos datos ya evaluados en los `15` años individuales y en los `3` regímenes disjuntos (`2010–2017`, `2018–2020`, `2021–2024`).
+  2. **Reespecificación de matriz y estimador sobre los mismos datos:** Replicar las pruebas con `KNN-6` (sensibilidad de vecindad) o con `Moran` clásico sobre tasa cruda (sensibilidad del estimador) evalúa robustez metodológica, no hipótesis independientes nuevas.
+  3. **Dependencia serial interanual y agregación geográfica:** Años consecutivos comparten persistencia territorial (`I(1)` demostrada en Etapa 2) y el panel provincial (`23` unidades) es una agregación directa de los `218` cantones.
+- **Arquitectura de familias globales adoptada y conveniencia de FDR-BH:** Resulta estadísticamente conveniente aplicar **Benjamini–Hochberg (`FDR-BH`)** dentro de cada familia coherente para controlar la tasa de falsos descubrimientos ante pruebas repetidas:
+  - **Familias principales:** `F1` (`cantonal_anual_queen_m15`, `Moran_Rate`, `m = 15`), `F2` (`cantonal_regimenes_disjuntos_queen_m3`, `Moran_Rate`, `m = 3`) y `F3` (`provincial_regimenes_disjuntos_queen_m3`, contraste de escala MAUP, `m = 3`).
+  - **Familias de sensibilidad (no independientes de F1–F3):** `KNN-6` (`m = 15` anual y `m = 3` regímenes), `Moran` clásico sobre tasa cruda (`m = 15` y `m = 3`) y ventanas solapadas (`2010–2024_completo` y `plan_2010_2023`, `m = 2`).
+  - **Cotas conjuntas conservadoras (sensibilidad omnibus):** Incluso agrupando todas las `45` pruebas `Moran_Rate` (`m = 45`) se confirman **`40/40` pruebas cantonales (`p_fdr ≤ 0.0034`)** y **`0/5` provinciales**; agrupando las `90` pruebas globales (`Moran` + `Moran_Rate`, `m = 90`), **`79/90`** siguen siendo significativas (exactamente las mismas `79` pruebas que bajo significancia nominal; la única prueba cantonal no significativa es `2016` con tasa cruda `Queen`, `p_sim = p_fdr = 0.0950`, que `Moran_Rate` sí confirma en `p_sim = p_fdr = 0.0030`).
+
+| familia | clasificacion | escala | matriz_w | estadistico | m_pruebas | n_sig_nominal_5pct | n_sig_fdr_5pct | p_sim_min | p_sim_max | p_fdr_min | p_fdr_max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cantonal_anual_queen_m15 | principal | cantonal_218 | queen_cantonal | Moran_Rate | 15 | 15 | 15 | 0.0010 | 0.0030 | 0.0011 | 0.0030 |
+| cantonal_anual_queen_m15 | sensibilidad_tasa_cruda | cantonal_218 | queen_cantonal | Moran_tasa_cruda | 15 | 14 | 14 | 0.0010 | 0.0950 | 0.0012 | 0.0950 |
+| cantonal_anual_knn6_m15 | sensibilidad_matriz_w | cantonal_218 | knn6_cantonal | Moran_Rate | 15 | 15 | 15 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_anual_knn6_m15 | sensibilidad_matriz_y_tasa | cantonal_218 | knn6_cantonal | Moran_tasa_cruda | 15 | 15 | 15 | 0.0010 | 0.0300 | 0.0014 | 0.0300 |
+| cantonal_regimenes_disjuntos_queen_m3 | principal | cantonal_218 | queen_cantonal | Moran_Rate | 3 | 3 | 3 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_regimenes_disjuntos_queen_m3 | sensibilidad_tasa_cruda | cantonal_218 | queen_cantonal | Moran_tasa_cruda | 3 | 3 | 3 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_regimenes_disjuntos_knn6_m3 | sensibilidad_matriz_w | cantonal_218 | knn6_cantonal | Moran_Rate | 3 | 3 | 3 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_regimenes_disjuntos_knn6_m3 | sensibilidad_matriz_y_tasa | cantonal_218 | knn6_cantonal | Moran_tasa_cruda | 3 | 3 | 3 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| provincial_regimenes_disjuntos_queen_m3 | contraste_escala_maup | provincial_23 | queen_provincial | Moran_Rate | 3 | 0 | 0 | 0.0920 | 0.4590 | 0.2760 | 0.4590 |
+| provincial_regimenes_disjuntos_queen_m3 | sensibilidad_escala_y_tasa | provincial_23 | queen_provincial | Moran_tasa_cruda | 3 | 0 | 0 | 0.0910 | 0.4590 | 0.2730 | 0.4590 |
+| cantonal_ventanas_solapadas_queen_m2 | sensibilidad_ventana_solapada | cantonal_218 | queen_cantonal | Moran_Rate | 2 | 2 | 2 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_ventanas_solapadas_queen_m2 | sensibilidad_ventana_y_tasa | cantonal_218 | queen_cantonal | Moran_tasa_cruda | 2 | 2 | 2 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_ventanas_solapadas_knn6_m2 | sensibilidad_ventana_y_matriz | cantonal_218 | knn6_cantonal | Moran_Rate | 2 | 2 | 2 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| cantonal_ventanas_solapadas_knn6_m2 | sensibilidad_ventana_matriz_tasa | cantonal_218 | knn6_cantonal | Moran_tasa_cruda | 2 | 2 | 2 | 0.0010 | 0.0010 | 0.0010 | 0.0010 |
+| provincial_ventanas_solapadas_queen_m2 | sensibilidad_ventana_provincial | provincial_23 | queen_provincial | Moran_Rate | 2 | 0 | 0 | 0.2290 | 0.2600 | 0.2600 | 0.2600 |
+| provincial_ventanas_solapadas_queen_m2 | sensibilidad_ventana_prov_tasa | provincial_23 | queen_provincial | Moran_tasa_cruda | 2 | 0 | 0 | 0.2300 | 0.2600 | 0.2600 | 0.2600 |
+| cota_conjunta_moran_rate_m45 | sensibilidad_omnibus_conservadora | cantonal_y_provincial | queen_y_knn6 | Moran_Rate | 45 | 40 | 40 | 0.0010 | 0.4590 | 0.0012 | 0.4590 |
+| cota_conjunta_todas_pruebas_globales_m90 | sensibilidad_omnibus_conservadora | cantonal_y_provincial | queen_y_knn6 | Moran_y_Moran_Rate | 90 | 79 | 79 | 0.0010 | 0.4590 | 0.0012 | 0.4590 |
 
 ---
 
-## 3. Auditoría de pruebas múltiples (FDR-BH) y definición de familias de hipótesis
+## 3. Auditoría de pruebas múltiples locales (FDR-BH) y definición de familias de hipótesis
 
-### 3.1 Definición y justificación de la familia primaria de hipótesis
+### 3.1 Definición y justificación de la familia primaria local
 
-- **Familia primaria adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).
+- **Familia primaria local adoptada:** **Por corte temporal y por estadístico espacial** (`m = 218` pruebas simultáneas por corte en LISA cantonal; `m = 218` por corte en Getis-Ord `Gi*` cantonal; `m = 23` por corte en LISA provincial).
 - **Fundamento estadístico y sustantivo:**
   1. Cada régimen temporal (`2010–2017`, `2018–2020`, `2021–2024`) corresponde a un régimen estructural distinto (confirmado en las Etapas 1–2) y plantea una pregunta cartográfica independiente (mapa local del régimen), acorde con la práctica estándar en econometría espacial local (Anselin, 1995; Caldas de Castro y Singer, 2006).
   2. El corte `2010–2024_completo` es la **unión agregada** de los tres regímenes disjuntos; agrupar los cuatro cortes en una única familia de `872` pruebas (`4 × 218`) duplicaría la información de los mismos `38,565` homicidios e introduciría dependencia redundante artificial.
@@ -83,7 +115,7 @@
   - *Sensibilidad `m = 872` (4 cortes conjuntos):* LISA FDR<0.05 = **`0`** (`p_fdr_min = 0.0688`); `Gi*` FDR<0.05 = **`0`** (`p_fdr_min = 0.0769`).
 - **Limitación de resolución discreta de permutaciones (`M = 999`):** Con `M = 999` permutaciones y prueba bilateral (`alternative = two-sided`), el valor `p_sim` discreto mínimo alcanzable en `esda` es `0.003` (en `2021–2024`, `12` cantones alcanzan exactamente ese piso en LISA, arrojando `p_fdr = 0.003 × 218 / 12 = 0.0545 > 0.05`, y `6` cantones en `Gi*`, arrojando `p_fdr_min = 0.0898 > 0.05`). Esta cota discreta limita la potencia bajo FDR con `M = 999`; no obstante, manteniendo intacta la especificación reproducible de la Fase 6B, se reporta con rigor que **ningún cantón supera el umbral inferencial FDR del 5%**.
 
-### 3.2 Tabla de auditoría: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)
+### 3.2 Tabla de auditoría local: significancia nominal (`p_sim < 0.05`) vs. inferencial ajustada (`FDR-BH < 0.05`)
 
 | corte | familia_m | lisa_n_sig_nominal_5pct | lisa_n_sig_fdr_5pct | lisa_p_sim_min | lisa_p_fdr_min | gi_n_sig_nominal_5pct | gi_n_sig_fdr_5pct | gi_p_sim_min | gi_p_fdr_min |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -199,7 +231,7 @@
 
 ## 5. Implicación para el modelado espaciotemporal (Fase 7)
 
-- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, `p_sim = 0.001` en `2021–2024` y significativa en los 15 años `2010–2024`, robusta frente a `KNN-6`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.
+- **Evidencia inferencial sólida para incorporar estructura espacial global:** La autocorrelación espacial **global** cantonal (`Moran_Rate I > 0`, significativa tras FDR-BH en `15/15` años, `3/3` regímenes disjuntos y `40/40` pruebas cantonales incluso bajo la cota conjunta `m = 45`) confirma inferencialmente que los cantones **no son observaciones espacialmente independientes**.
 - **Lectura cautelosa de la escala local:** Aunque los mapas locales nominales (`p_sim < 0.05`) sugieren de forma exploratoria una fuerte concentración en el eje costero (`Guayas–Los Ríos–El Oro`), **ningún cantón individual queda confirmado inferencialmente tras FDR-BH con `M = 999`**. Por tanto, la Fase 7 debe introducir estructura espacial **a nivel de todo el sistema de 218 cantones** (matriz `W` topológica, rezagos espaciales `W · y`, efectos aleatorios espaciales o modelos espaciotemporales de conteo con *offset* poblacional), evitando decisiones de modelado basadas en etiquetas locales nominales tratadas como certeza inferencial.
 
 ---
@@ -208,6 +240,7 @@
 
 ### Tablas reproducibles (`reports/eda/tablas_fase6b/`)
 
+- `e4_auditoria_moran_global_fdr.csv`
 - `e4_diagnostico_matrices_w.csv`
 - `e4_lisa_provincial_regimenes.csv`
 - `e4_lisa_y_gi_cantonal_regimenes.csv`

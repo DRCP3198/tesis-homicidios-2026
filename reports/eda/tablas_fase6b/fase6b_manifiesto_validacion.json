@@ -1,6 +1,48 @@
 {
   "decisiones_fase7": {
     "dependencia_espacial": {
+      "auditoria_global_moran_fdr": {
+        "alpha": 0.05,
+        "familias_principales": {
+          "F1_cantonal_anual_queen_m15": {
+            "m": 15,
+            "n_sig_fdr_5pct": 15,
+            "n_sig_nominal_5pct": 15,
+            "p_fdr_max": 0.003
+          },
+          "F2_cantonal_regimenes_disjuntos_queen_m3": {
+            "m": 3,
+            "n_sig_fdr_5pct": 3,
+            "n_sig_nominal_5pct": 3,
+            "p_fdr_max": 0.001
+          },
+          "F3_provincial_regimenes_disjuntos_queen_m3": {
+            "m": 3,
+            "n_sig_fdr_5pct": 0,
+            "n_sig_nominal_5pct": 0,
+            "p_fdr_min": 0.276
+          }
+        },
+        "metodo": "Benjamini-Hochberg (fdr_bh)",
+        "sensibilidad_omnibus_conservadora": {
+          "moran_rate_m45": {
+            "cantonal_m": 40,
+            "cantonal_n_sig_fdr_5pct": 40,
+            "cantonal_p_fdr_max": 0.0034,
+            "m": 45,
+            "n_sig_fdr_5pct": 40,
+            "n_sig_nominal_5pct": 40,
+            "provincial_n_sig_fdr_5pct": 0
+          },
+          "todas_pruebas_globales_m90": {
+            "m": 90,
+            "n_sig_fdr_5pct": 79,
+            "n_sig_nominal_5pct": 79
+          }
+        },
+        "total_pruebas_globales_ejecutadas": 90,
+        "total_pruebas_moran_rate": 45
+      },
       "familia_fdr_primaria": "por_corte_temporal_y_estadistico",
       "gi_star_n_coldspots_nominal_exploratorio_2021_2024": 46,
       "gi_star_n_hotspots_nominal_exploratorio_2021_2024": 21,
@@ -77,7 +119,7 @@
   },
   "detalle_etapas": [
     {
-      "duracion_seg": 39.99,
+      "duracion_seg": 10.08,
       "etapa": 1,
       "n_figuras": 6,
       "n_tablas": 15,
@@ -85,7 +127,7 @@
       "reporte": "etapa1_descriptivo_univariable.md"
     },
     {
-      "duracion_seg": 9.66,
+      "duracion_seg": 10.18,
       "etapa": 2,
       "n_figuras": 5,
       "n_tablas": 7,
@@ -93,7 +135,7 @@
       "reporte": "etapa2_dinamica_temporal.md"
     },
     {
-      "duracion_seg": 8.56,
+      "duracion_seg": 9.63,
       "etapa": 3,
       "n_figuras": 5,
       "n_tablas": 10,
@@ -101,15 +143,15 @@
       "reporte": "etapa3_relaciones_multivariables.md"
     },
     {
-      "duracion_seg": 32.64,
+      "duracion_seg": 31.59,
       "etapa": 4,
       "n_figuras": 4,
-      "n_tablas": 7,
+      "n_tablas": 8,
       "nombre": "Dependencia espacial",
       "reporte": "etapa4_dependencia_espacial.md"
     }
   ],
-  "duracion_total_seg": 91.59,
+  "duracion_total_seg": 62.51,
   "etapas_ejecutadas": [
     1,
     2,
@@ -176,5 +218,5 @@
     "total_homicidios_verificado": 38565
   },
   "total_figuras_png": 20,
-  "total_tablas_csv": 39
+  "total_tablas_csv": 40
 }

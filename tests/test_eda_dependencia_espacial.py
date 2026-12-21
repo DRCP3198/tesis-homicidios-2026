@@ -244,6 +244,103 @@ class TestAuditoriaPruebasMultiplesFDR:
             "m = 218",
             "m = 872",
             "e4_resumen_gi_star_por_regimen.csv",
+            "e4_auditoria_moran_global_fdr.csv",
+        ):
+            assert marcador in texto_md
+
+    def test_auditoria_fdr_pruebas_globales_moran_y_sensibilidad(
+        self, resultado_etapa4_999
+    ) -> None:
+        df_anual = resultado_etapa4_999.tablas["e4_moran_global_anual_cantonal"]
+        df_reg = resultado_etapa4_999.tablas["e4_moran_global_regimenes"]
+        df_aud_glob = resultado_etapa4_999.tablas["e4_auditoria_moran_global_fdr"]
+
+        # 1. Todos los valores p ajustados globales son finitos y están en [0, 1]
+        for df_g in (df_anual, df_reg):
+            for col_p, col_fdr in (
+                ("moran_p_sim_tasa", "moran_p_fdr_tasa"),
+                ("moran_rate_p_sim", "moran_rate_p_fdr"),
+            ):
+                p_nom = df_g[col_p].to_numpy(dtype=float)
+                p_fdr = df_g[col_fdr].to_numpy(dtype=float)
+                assert np.all(np.isfinite(p_fdr))
+                assert np.all((p_fdr >= 0.0) & (p_fdr <= 1.0))
+                assert np.all(p_fdr >= p_nom - 1e-4)
+
+        # 2. Recálculo independiente de FDR-BH por familia anual (m = 15 por matriz y estadístico)
+        assert (df_anual["familia_fdr_m"] == 15).all()
+        assert set(df_anual["rol_hipotesis"]) == {"principal", "sensibilidad_matriz_w"}
+        for mw, sub in df_anual.groupby("matriz_w"):
+            assert len(sub) == 15
+            _, ref_tasa, _, _ = multipletests(
+                sub["moran_p_sim_tasa"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            _, ref_rate, _, _ = multipletests(
+                sub["moran_rate_p_sim"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            assert np.allclose(sub["moran_p_fdr_tasa"].to_numpy(dtype=float), ref_tasa, atol=5e-4)
+            assert np.allclose(sub["moran_rate_p_fdr"].to_numpy(dtype=float), ref_rate, atol=5e-4)
+
+        # 3. Separación explícita de regímenes disjuntos (m=3) vs ventanas solapadas (m=2)
+        assert set(df_reg["tipo_corte_temporal"]) == {
+            "regimen_disjunto",
+            "ventana_solapada_sensibilidad",
+        }
+        assert set(df_reg["rol_hipotesis"]) == {
+            "principal",
+            "sensibilidad_matriz_w",
+            "contraste_escala_maup",
+            "sensibilidad_ventana_solapada",
+        }
+        for fam, sub in df_reg.groupby("familia_fdr_global"):
+            esperado_m = 3 if "m3" in str(fam) else 2
+            assert len(sub) == esperado_m
+            assert (sub["familia_fdr_m"] == esperado_m).all()
+            _, ref_tasa, _, _ = multipletests(
+                sub["moran_p_sim_tasa"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            _, ref_rate, _, _ = multipletests(
+                sub["moran_rate_p_sim"].to_numpy(dtype=float), alpha=ALPHA_ESPACIAL, method="fdr_bh"
+            )
+            assert np.allclose(sub["moran_p_fdr_tasa"].to_numpy(dtype=float), ref_tasa, atol=5e-4)
+            assert np.allclose(sub["moran_rate_p_fdr"].to_numpy(dtype=float), ref_rate, atol=5e-4)
+
+        # 4. Conservación de hallazgos nominales y confirmación FDR global cantonal (M=999, seed=42)
+        queen_anual = df_anual[df_anual["matriz_w"] == "queen_cantonal"]
+        assert int(queen_anual["sig_moran_rate_5pct"].sum()) == 15
+        assert int(queen_anual["sig_moran_rate_fdr_5pct"].sum()) == 15
+        assert int(queen_anual["sig_moran_tasa_5pct"].sum()) == 14
+        assert int(queen_anual["sig_moran_tasa_fdr_5pct"].sum()) == 14
+        fila_2016_q = queen_anual[queen_anual["anio"] == 2016].iloc[0]
+        assert bool(fila_2016_q["sig_moran_tasa_fdr_5pct"]) is False
+        assert bool(fila_2016_q["sig_moran_rate_fdr_5pct"]) is True
+
+        prov_reg = df_reg[df_reg["escala"] == "provincial_23"]
+        assert int(prov_reg["sig_moran_rate_5pct"].sum()) == 0
+        assert int(prov_reg["sig_moran_rate_fdr_5pct"].sum()) == 0
+
+        # 5. Coherencia de tabla e4_auditoria_moran_global_fdr, JSON y reporte Markdown
+        assert {"cota_conjunta_moran_rate_m45", "cota_conjunta_todas_pruebas_globales_m90"}.issubset(
+            set(df_aud_glob["familia"])
+        )
+        aud_glob = resultado_etapa4_999.metadatos_validacion["auditoria_pruebas_multiples"][
+            "global_moran"
+        ]
+        assert aud_glob["total_pruebas_globales_ejecutadas"] == 90
+        assert aud_glob["familias_principales"]["F1_cantonal_anual_queen_m15"]["n_sig_fdr_5pct"] == 15
+        assert aud_glob["familias_principales"]["F2_cantonal_regimenes_disjuntos_queen_m3"]["n_sig_fdr_5pct"] == 3
+        assert aud_glob["familias_principales"]["F3_provincial_regimenes_disjuntos_queen_m3"]["n_sig_fdr_5pct"] == 0
+        assert aud_glob["sensibilidad_omnibus_conservadora"]["moran_rate_m45"]["cantonal_n_sig_fdr_5pct"] == 40
+        assert aud_glob["sensibilidad_omnibus_conservadora"]["todas_pruebas_globales_m90"]["n_sig_fdr_5pct"] == 79
+
+        texto_md = resultado_etapa4_999.reporte_path.read_text(encoding="utf-8")
+        for marcador in (
+            "no son `90` hipótesis independientes",
+            "m = 15",
+            "m = 45",
+            "m = 90",
+            "regímenes disjuntos",
+            "ventanas solapadas",
         ):
             assert marcador in texto_md
 
@@ -343,11 +440,11 @@ class TestEjecucionReproducibilidadEtapa4:
         hashes_despues = {r.name: calcular_sha256_archivo(r) for r in rutas_fuente}
         assert hashes_antes == hashes_despues
 
-        # 2. Reproducibilidad byte a byte de las 7 tablas CSV con semilla fija
+        # 2. Reproducibilidad byte a byte de las 8 tablas CSV con semilla fija
         csvs_1 = sorted(p.name for p in r1_tab.glob("*.csv"))
         csvs_2 = sorted(p.name for p in r2_tab.glob("*.csv"))
         assert csvs_1 == csvs_2
-        assert len(csvs_1) == 7
+        assert len(csvs_1) == 8
         for nombre in csvs_1:
             assert (r1_tab / nombre).read_bytes() == (r2_tab / nombre).read_bytes()
 

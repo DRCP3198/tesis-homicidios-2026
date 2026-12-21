@@ -10,12 +10,12 @@
 
 | etapa | modulo | tablas_csv | figuras_png | duracion_seg | reporte |
 | --- | --- | --- | --- | --- | --- |
-| Etapa 1 | Descriptivo y univariable | 15 | 6 | 39.9900 | etapa1_descriptivo_univariable.md |
-| Etapa 2 | Dinámica temporal | 7 | 5 | 9.6600 | etapa2_dinamica_temporal.md |
-| Etapa 3 | Relaciones multivariables | 10 | 5 | 8.5600 | etapa3_relaciones_multivariables.md |
-| Etapa 4 | Dependencia espacial | 7 | 4 | 32.6400 | etapa4_dependencia_espacial.md |
+| Etapa 1 | Descriptivo y univariable | 15 | 6 | 10.0800 | etapa1_descriptivo_univariable.md |
+| Etapa 2 | Dinámica temporal | 7 | 5 | 10.1800 | etapa2_dinamica_temporal.md |
+| Etapa 3 | Relaciones multivariables | 10 | 5 | 9.6300 | etapa3_relaciones_multivariables.md |
+| Etapa 4 | Dependencia espacial | 8 | 4 | 31.5900 | etapa4_dependencia_espacial.md |
 
-- **Total de artefactos producidos:** **`39` tablas CSV**, **`5` archivos JSON** (`e1`–`e4` + `fase6b_manifiesto_validacion.json`), **`20` figuras PNG a 300 DPI** y **`5` informes técnicos Markdown**.
+- **Total de artefactos producidos:** **`40` tablas CSV**, **`5` archivos JSON** (`e1`–`e4` + `fase6b_manifiesto_validacion.json`), **`20` figuras PNG a 300 DPI** y **`5` informes técnicos Markdown**.
 - **Auditoría SHA-256 de inmutabilidad:** `APROBADA (0 bytes alterados en los 7 insumos fuente)`.
 
 | archivo_fuente | sha256_prefijo_16 | estado_inmutabilidad |
@@ -65,7 +65,7 @@
 ### 2.4 Etapa 4 — Dependencia espacial, pruebas múltiples (FDR-BH) y efecto MAUP
 
 - **Topología validada (`0` islas):** Construyendo contigüidad `Queen` por intersección geométrica planar (`EPSG:32717`), se garantiza **`0` islas** en `queen_cantonal`, `knn6_cantonal` y `queen_provincial`, corrigiendo el defecto de coincidencia bit a bit de vértices que excluía a `14` cantones (incluido Durán `0907`).
-- **Evidencia inferencial global confirmada (`Moran_Rate`):** A escala cantonal (`218` unidades), `Moran_Rate` (`Queen`) es positivo y estadísticamente significativo en los 15 años (`2010–2024`, `p_sim ≤ 0.003`), escalando hasta **`I = 0.5262` (`p_sim = 0.001`)** en `2021–2024` (robusto ante `KNN-6`). En contraste, a escala provincial (`N = 23`), `Moran_Rate` no resulta significativo (`p_sim = 0.0920`), demostrando un marcado **efecto de agregación (MAUP)** que respalda el modelado a granularidad cantonal.
+- **Evidencia inferencial global confirmada tras ajuste FDR-BH (`Moran_Rate`):** Aunque la Etapa 4 ejecuta `90` pruebas globales (`45` de `Moran_Rate` y `45` de `Moran` clásico) que **no son independientes** (ventanas temporales solapadas y análisis de sensibilidad de matriz/estimador), al separar familias principales y aplicar FDR-BH la autocorrelación espacial **global cantonal** se confirma en **`15/15` años (`p_fdr ≤ 0.0030`)** y **`3/3` regímenes disjuntos (`I = 0.5262`, `p_fdr = 0.0010` en `2021–2024`)**, manteniéndose incluso bajo la cota conservadora conjunta `m = 45` (`40/40` cantonales significativas). En contraste, a escala provincial (`N = 23`), **`0/3` regímenes** resultan significativos (`p_sim = 0.0920` en `2021–2024`), confirmando el **efecto de agregación (MAUP)**.
 - **Evidencia inferencial local tras corrección por multiplicidad (`Benjamini-Hochberg`, familia primaria `m = 218` por corte y estadístico):** Al ajustar por pruebas múltiples (`alpha = 0.05`), **`0` cantones superan FDR-BH en LISA** y **`0` cantones superan FDR-BH en Getis-Ord `Gi*`** en `2021–2024` (resultado idéntico en todos los cortes y bajo sensibilidad conjunta `m = 872`, donde LISA FDR = `0` y `Gi*` FDR = `0`). Por ello, **no se declaran clústeres LISA ni hotspots `Gi*` confirmados inferencialmente a nivel individual** con `M = 999` permutaciones.
 - **Patrón exploratorio nominal (`p_sim < 0.05`, sin ajuste FDR):** De forma estrictamente descriptiva y exploratoria, las clasificaciones nominales sugieren un desplazamiento del corredor de alta incidencia hacia el litoral centro-sur (`Guayas–Los Ríos–El Oro–Azuay costero`), donde **`22` cantones `HH` nominales** concentran **`52.21%`** de los homicidios de `2021–2024` y `Gi*` nominal señala `21` hotspots y `46` coldspots; todos figuran como `NS` tras ajuste FDR-BH.
 
@@ -115,7 +115,7 @@
 - `etapa4_dependencia_espacial.md`
 - `resumen_eda_multivariable_fase6b.md` (este informe maestro)
 
-### 4.2 Tablas CSV reproducibles (`reports/eda/tablas_fase6b/`, n = 39)
+### 4.2 Tablas CSV reproducibles (`reports/eda/tablas_fase6b/`, n = 40)
 - `e1_atipicos_iqr_mad.csv`
 - `e1_comparacion_regimenes_cantonal.csv`
 - `e1_comparacion_regimenes_nacional.csv`
@@ -148,6 +148,7 @@
 - `e3_descomposicion_varianza_provincial.csv`
 - `e3_granger_exploratorio_nacional.csv`
 - `e3_vif_diagnostico_y_seleccion.csv`
+- `e4_auditoria_moran_global_fdr.csv`
 - `e4_diagnostico_matrices_w.csv`
 - `e4_lisa_provincial_regimenes.csv`
 - `e4_lisa_y_gi_cantonal_regimenes.csv`

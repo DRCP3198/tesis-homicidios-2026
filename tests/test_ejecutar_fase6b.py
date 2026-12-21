@@ -125,11 +125,11 @@ class TestOrquestadorIntegracionFase6B:
         hashes_despues = {r.name: calcular_sha256_archivo(r) for r in RUTAS_INMUTABLES_FASE6A}
         assert hashes_antes == hashes_despues
 
-        # 2. Conteo exacto de artefactos: 39 CSV + 5 JSON + 5 reportes Markdown
+        # 2. Conteo exacto de artefactos: 40 CSV + 5 JSON + 5 reportes Markdown
         csvs = sorted(p.name for p in tab_dir.glob("*.csv"))
         jsons = sorted(p.name for p in tab_dir.glob("*.json"))
         mds = sorted(p.name for p in rep_dir.glob("*.md"))
-        assert len(csvs) == 39
+        assert len(csvs) == 40
         assert len(jsons) == 5
         assert len(mds) == 5
         assert DEFAULT_REPORTE_MAESTRO_PATH.name in mds
@@ -138,7 +138,7 @@ class TestOrquestadorIntegracionFase6B:
         manifiesto = json.loads((tab_dir / NOMBRE_MANIFIESTO_JSON).read_text(encoding="utf-8"))
         assert manifiesto["etapas_ejecutadas"] == [1, 2, 3, 4]
         assert manifiesto["inmutabilidad_sha256_verificada"] is True
-        assert manifiesto["total_tablas_csv"] == 39
+        assert manifiesto["total_tablas_csv"] == 40
         assert manifiesto["total_figuras_png"] == 0
         assert (
             manifiesto["resumen_validacion"]["total_homicidios_verificado"]
@@ -153,6 +153,11 @@ class TestOrquestadorIntegracionFase6B:
         assert f7["dependencia_espacial"]["lisa_n_cantones_sig_fdr_2021_2024"] == 0
         assert f7["dependencia_espacial"]["gi_star_n_sig_fdr_2021_2024"] == 0
         assert f7["dependencia_espacial"]["tamano_familia_cantonal_m"] == 218
+        aud_glob = f7["dependencia_espacial"]["auditoria_global_moran_fdr"]
+        assert aud_glob["total_pruebas_globales_ejecutadas"] == 90
+        assert aud_glob["familias_principales"]["F1_cantonal_anual_queen_m15"]["n_sig_fdr_5pct"] == 15
+        assert aud_glob["familias_principales"]["F2_cantonal_regimenes_disjuntos_queen_m3"]["n_sig_fdr_5pct"] == 3
+        assert aud_glob["familias_principales"]["F3_provincial_regimenes_disjuntos_queen_m3"]["n_sig_fdr_5pct"] == 0
         assert f7["seleccion_multivariable"]["covariables_cantonal_exogenas_disponibles"] == []
 
         # 4. Contenido verificado del reporte maestro (incluyendo separación nominal vs. FDR-BH)
@@ -165,6 +170,8 @@ class TestOrquestadorIntegracionFase6B:
             "RobustScaler",
             "MAUP",
             "FDR-BH",
+            "15/15` años",
+            "3/3` regímenes disjuntos",
             "0` cantones superan FDR-BH en LISA",
             "0` cantones superan FDR-BH en Getis-Ord `Gi*`",
             "exploratorio nominal",
